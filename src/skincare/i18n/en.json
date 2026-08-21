@@ -1,0 +1,18 @@
+{
+  "_comment": "Placeholder translation table (English). Keys mirror domain feature_key/concern_key values so future UI/PDF/API renderers can look up display strings without changing the domain layer. Not yet wired into any renderer.",
+  "concerns": {
+    "Acne_Severity": "Acne",
+    "Dryness_Severity": "Dryness",
+    "Pigmentation_Severity": "Pigmentation",
+    "Aging_Severity": "Aging",
+    "Sensitivity_Severity": "Sensitivity"
+  },
+  "labels": {
+    "skin_type": "Skin Type",
+    "skin_tone": "Skin Tone",
+    "climate": "Climate",
+    "diet": "Diet",
+    "budget": "Budget",
+    "age": "Age"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "_comment": "Placeholder translation table (Turkish). Keys mirror domain feature_key/concern_key values so future UI/PDF/API renderers can look up display strings without changing the domain layer. Not yet wired into any renderer.",
+  "concerns": {
+    "Acne_Severity": "Akne",
+    "Dryness_Severity": "Kuruluk",
+    "Pigmentation_Severity": "Pigmentasyon",
+    "Aging_Severity": "Yaşlanma",
+    "Sensitivity_Severity": "Hassasiyet"
+  },
+  "labels": {
+    "skin_type": "Cilt Tipi",
+    "skin_tone": "Cilt Tonu",
+    "climate": "İklim",
+    "diet": "Beslenme",
+    "budget": "Bütçe",
+    "age": "Yaş"
+  }
+}
