@@ -1,0 +1,25 @@
+pandas>=2.2.0
+numpy>=1.26.0
+scikit-learn>=1.4.0
+scipy>=1.11.0
+# LightFM Windows/Python 3.12'de çoğu zaman wheel olmadığı için build hatası verebiliyor.
+# Bu yüzden 3.12+ ortamlarında LightFM'i otomatik kurmuyoruz; uygulama LightFM yoksa
+# otomatik olarak "content-based" fallback recommender'a geçer (bkz. src/skincare/recommender.py).
+# Kurmak isterseniz: pip install lightfm
+
+streamlit>=1.32.0
+plotly>=5.18.0
+joblib>=1.3.0
+tqdm>=4.66.0
+
+# Testler
+pytest>=8.0.0
+
+# Açıklanabilirlik (severity tahmini için SHAP) - opsiyonel, kurulu değilse
+# uygulama SHAP expander'ında nazik bir mesaj gösterir, çökmez.
+shap>=0.45.0
+
+# Opsiyonel (kurulu değilse uygulama yine de çalışır, ilgili özellik pasif kalır):
+gensim>=4.3.0
+umap-learn>=0.5.5
+sentence-transformers>=2.7.0
