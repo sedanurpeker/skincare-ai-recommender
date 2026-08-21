@@ -36,6 +36,7 @@ from skincare.infrastructure.model_loader import (
     load_all_artifacts,
     train_eval_recommender as infra_train_eval_recommender,
 )
+from skincare.ui.routine import report as routine_report
 from skincare.utils.logging_config import setup_logging
 
 APP_DIR = Path(__file__).resolve().parent
@@ -402,8 +403,8 @@ def main():
     user_ohe = bundle.user_ohe
     user_ohe_cols = bundle.user_ohe_cols
 
-    tab_recs, tab_eval, tab_viz, tab_bias, tab_about = st.tabs(
-        ["🎯 Öneri Al", "📈 Ne Kadar Güvenilir?", "🧬 Ürünleri Keşfet", "⚖️ Adalet Kontrolü", "ℹ️ Hakkında"]
+    tab_recs, tab_eval, tab_viz, tab_bias, tab_about, tab_routine = st.tabs(
+        ["🎯 Öneri Al", "📈 Ne Kadar Güvenilir?", "🧬 Ürünleri Keşfet", "⚖️ Adalet Kontrolü", "ℹ️ Hakkında", "✨ Rutinim"]
     )
 
     # =========================================================
@@ -792,6 +793,17 @@ def main():
 Motor durumu: {"**LightFM (hibrit)**" if engine_ok else "**İçerik-tabanlı (content-based) fallback**"} ·
 İçerik analiz yöntemi: **{embedding_method}** · Loglar `artifacts/app.log` dosyasına yazılır.
             """)
+
+    # =========================================================
+    # TAB 6: Rutinim (Routine Builder)
+    # =========================================================
+    with tab_routine:
+        routine_report.render(
+            users, products, interactions, colmap,
+            bundle, rec_art, concern_art, concern_report,
+            data_dir=str(DATA_DIR),
+            palette=PALETTE, severity_color_fn=severity_color,
+        )
 
 
 if __name__ == "__main__":

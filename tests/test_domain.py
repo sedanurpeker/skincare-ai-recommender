@@ -1,9 +1,11 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from skincare.domain import (
     FeatureContribution,
-    RecommendedProduct,
     RecommendationExplanation,
+    RecommendedProduct,
     RoutineRecommendation,
     SeverityExplanation,
     SeverityPrediction,
@@ -11,7 +13,6 @@ from skincare.domain import (
     SkinReport,
     UserProfile,
 )
-from datetime import datetime, timezone
 
 
 class FakeColmap:
@@ -72,7 +73,9 @@ def test_severity_prediction_score_for():
 def test_routine_recommendation_explanation_for():
     routine = RoutineRecommendation(
         products=[RecommendedProduct(product_id=1, score=0.9, brand="A", price=20.0)],
-        explanations=[RecommendationExplanation(product_id=1, shared_ingredient_keys=["water"], shared_count=1)],
+        explanations=[
+            RecommendationExplanation(product_id=1, shared_ingredient_keys=["water"], shared_count=1)
+        ],
         reference_user_id=42,
         similarity=0.87,
     )

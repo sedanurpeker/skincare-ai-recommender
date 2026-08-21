@@ -90,7 +90,11 @@ def test_build_is_immutable_snapshot(fixture_data):
     profile_a = UserProfile(skin_type="Oily", skin_tone="Fair", climate="Humid", diet="Vegan")
     profile_b = UserProfile(skin_type="Dry", skin_tone="Dark", climate="Dry", diet="Balanced")
 
-    report_a = report_service.build(profile_a, users, products, interactions, FakeColmap(), artifacts, data_dir=data_dir)
-    report_b = report_service.build(profile_b, users, products, interactions, FakeColmap(), artifacts, data_dir=data_dir)
+    report_a = report_service.build(
+        profile_a, users, products, interactions, FakeColmap(), artifacts, data_dir=data_dir
+    )
+    report_b = report_service.build(
+        profile_b, users, products, interactions, FakeColmap(), artifacts, data_dir=data_dir
+    )
 
     assert report_a.profile != report_b.profile

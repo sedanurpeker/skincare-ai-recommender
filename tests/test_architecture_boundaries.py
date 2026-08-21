@@ -28,7 +28,7 @@ def test_domain_and_services_have_no_streamlit_imports():
 
     assert not offenders, (
         "domain/ and services/ must stay framework-independent "
-        f"(see docs/adr/0003-streamlit-independence.md). Violations:\n"
+        "(see docs/adr/0003-streamlit-independence.md). Violations:\n"
         + "\n".join(offenders)
     )
 

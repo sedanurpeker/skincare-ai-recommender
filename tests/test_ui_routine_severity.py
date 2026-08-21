@@ -1,0 +1,78 @@
+from skincare.domain import FeatureContribution
+from skincare.ui.routine.severity import (
+    _concern_display_name,
+    bucket_severity,
+    humanize_contribution,
+    humanize_top_contribution,
+    level_label,
+)
+
+
+def test_bucket_severity_lower():
+    assert bucket_severity(0.0) == "lower"
+    assert bucket_severity(3.2) == "lower"
+
+
+def test_bucket_severity_moderate():
+    assert bucket_severity(3.34) == "moderate"
+    assert bucket_severity(6.0) == "moderate"
+
+
+def test_bucket_severity_higher():
+    assert bucket_severity(6.67) == "higher"
+    assert bucket_severity(10.0) == "higher"
+
+
+def test_bucket_severity_boundaries_exact():
+    assert bucket_severity(10.0 / 3.0 - 0.01) == "lower"
+    assert bucket_severity(10.0 / 3.0) == "moderate"
+
+
+def test_level_label_no_medical_wording():
+    for level in ("lower", "moderate", "higher"):
+        label = level_label(level)
+        assert "hastalık" not in label.lower()
+        assert "teşhis" not in label.lower()
+
+
+def test_humanize_contribution_positive_shap_uses_noncausal_language():
+    c = FeatureContribution(feature_key="Skin_Type_Oily", shap_value=0.42)
+    sentence = humanize_contribution(c)
+    assert sentence is not None
+    assert "katkı sağladı" in sentence  # "contributed to," not "causes"/"increases"
+    assert "artırır" not in sentence  # must not say "increases"
+
+
+def test_humanize_contribution_negative_shap():
+    c = FeatureContribution(feature_key="Climate_Dry", shap_value=-0.3)
+    sentence = humanize_contribution(c)
+    assert sentence is not None
+    assert "daha düşük" in sentence
+
+
+def test_humanize_contribution_unknown_prefix_returns_none():
+    c = FeatureContribution(feature_key="Totally_Unknown_Column_Value", shap_value=0.1)
+    assert humanize_contribution(c) is None
+
+
+def test_humanize_top_contribution_picks_strongest_by_magnitude():
+    contributions = [
+        FeatureContribution(feature_key="Diet_Vegan", shap_value=0.05),
+        FeatureContribution(feature_key="Skin_Type_Oily", shap_value=-0.9),
+        FeatureContribution(feature_key="Climate_Humid", shap_value=0.3),
+    ]
+    sentence = humanize_top_contribution(contributions)
+    assert sentence is not None
+    assert "cilt tipin" in sentence.lower()
+
+
+def test_humanize_top_contribution_empty_list_returns_none():
+    assert humanize_top_contribution([]) is None
+
+
+def test_concern_display_name_uses_i18n_table_when_present():
+    assert _concern_display_name("Acne_Severity", {"Acne_Severity": "Akne"}) == "Akne"
+
+
+def test_concern_display_name_falls_back_when_not_in_table():
+    assert _concern_display_name("Unknown_Concern_Severity", {}) == "Unknown Concern"

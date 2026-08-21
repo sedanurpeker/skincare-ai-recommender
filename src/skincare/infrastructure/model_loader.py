@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 from scipy.sparse import csr_matrix
@@ -45,8 +44,8 @@ class FeatureBundle:
     user_ohe_cols: list[str]
     item_features: csr_matrix
     item_feature_names: list[str]
-    tfidf_vectorizer: Optional[object]
-    item_embedding_dense: Optional[object]
+    tfidf_vectorizer: object | None
+    item_embedding_dense: object | None
     interactions_mat: csr_matrix
 
 
@@ -208,7 +207,9 @@ def train_eval_recommender(
         min_interactions_per_user=min_interactions, random_state=random_state,
     )
     user_feat, user_feat_names, _, _ = build_user_features(users, colmap)
-    item_feat, item_feat_names, _, _ = build_item_features(products, "ingredients_clean", method=embedding_method)
+    item_feat, item_feat_names, _, _ = build_item_features(
+        products, "ingredients_clean", method=embedding_method
+    )
 
     rec_art, train_mat = build_recommender(
         users=users, products=products, interactions=train_df, colmap=colmap,

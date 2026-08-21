@@ -3,8 +3,9 @@ i18n package: placeholder home for future localization.
 
 Currently contains only static translation tables (`tr.json`, `en.json`)
 keyed the same way domain objects expose keys (`feature_key`, `concern_key`,
-etc. - see `domain/severity.py`). No renderer uses these yet; `load_translations`
-is provided so future UI/PDF/API code has a single, tested access point
+etc. - see `domain/severity.py`), plus a `routine` section actively wired
+into `skincare.ui.routine`. `load_translations`/`routine_strings` are
+provided so future UI/PDF/API code has a single, tested access point
 instead of each caller re-implementing JSON loading.
 
 See docs/adr/0001-domain-layer.md for why translation lives outside the
@@ -34,3 +35,15 @@ def load_translations(locale: str = DEFAULT_LOCALE) -> dict:
     path = _I18N_DIR / f"{locale}.json"
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def routine_strings(locale: str = DEFAULT_LOCALE) -> dict:
+    """The 'routine' section of the translation table for one locale -
+    all Routine Builder UI copy in one place.
+
+    A thin, dedicated accessor (rather than every ui/routine/*.py caller
+    doing `load_translations(locale)["routine"]` itself) so the one call
+    site is the natural place to swap in a real language selector later
+    without touching every caller.
+    """
+    return load_translations(locale).get("routine", {})

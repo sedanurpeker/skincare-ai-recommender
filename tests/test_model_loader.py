@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-import pytest
 
 from skincare.infrastructure.model_loader import (
     FeatureBundle,

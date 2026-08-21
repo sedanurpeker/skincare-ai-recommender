@@ -8,7 +8,7 @@ See docs/adr/0001-domain-layer.md for the rationale.
 from __future__ import annotations
 
 from .profile import UserProfile
-from .recommendation import RecommendedProduct, RecommendationExplanation, RoutineRecommendation
+from .recommendation import RecommendationExplanation, RecommendedProduct, RoutineRecommendation
 from .report import SkinReport
 from .severity import FeatureContribution, SeverityExplanation, SeverityPrediction, SeverityScore
 
