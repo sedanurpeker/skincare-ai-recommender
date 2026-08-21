@@ -13,19 +13,16 @@ import plotly.graph_objects as go
 
 from skincare.data import load_data
 from skincare.preprocess import add_clean_columns
-from skincare.features import build_user_features, build_item_features
 from skincare.recommender import (
-    build_recommender,
     recommend_for_existing_user,
     cold_start_recommend,
     make_score_fn,
     has_lightfm,
 )
-from skincare.concern import train_severity_regressor, predict_severity
+from skincare.concern import predict_severity
 from skincare.bias import bias_report_by_group, recommendation_exposure_by_group, fairness_summary
 from skincare.viz import reduce_to_2d
 from skincare.evaluation import (
-    train_test_split_interactions,
     evaluate_recommender,
     popularity_ranking,
     results_to_dataframe,
@@ -35,7 +32,10 @@ from skincare.explainability import (
     explain_recommendation_by_ingredient_overlap,
     top_rated_items_for_user,
 )
-from skincare.utils.io import dump, load, exists
+from skincare.infrastructure.model_loader import (
+    load_all_artifacts,
+    train_eval_recommender as infra_train_eval_recommender,
+)
 from skincare.utils.logging_config import setup_logging
 
 APP_DIR = Path(__file__).resolve().parent
@@ -276,78 +276,31 @@ def load_all():
 
 
 def train_or_load_models(users, products, interactions, colmap, embedding_method: str):
-    key = f"{embedding_method}"
-    rec_path = ART_DIR / f"recommender_{key}.joblib"
-    feat_path = ART_DIR / f"features_{key}.joblib"
-    concern_path = ART_DIR / "concern_regressor.joblib"
-    report_path = ART_DIR / "concern_report.joblib"
+    """Thin Streamlit-caching wrapper around `infrastructure.model_loader`.
 
-    if exists(rec_path) and exists(feat_path):
-        bundle = load(feat_path)
-        rec_art = load(rec_path)
-    else:
-        user_feat, user_feat_names, user_ohe, user_ohe_cols = build_user_features(users, colmap)
-        item_feat, item_feat_names, tfidf_vec, item_dense = build_item_features(
-            products, "ingredients_clean", method=embedding_method
-        )
-
-        rec_art, inter_mat = build_recommender(
-            users=users,
-            products=products,
-            interactions=interactions,
-            colmap=colmap,
-            user_features=user_feat,
-            user_feature_names=user_feat_names,
-            item_features=item_feat,
-            item_feature_names=item_feat_names,
-            no_components=64,
-            loss="warp",
-        )
-
-        bundle = {
-            "user_features": user_feat,
-            "user_feature_names": user_feat_names,
-            "user_ohe": user_ohe,
-            "user_ohe_cols": user_ohe_cols,
-            "item_features": item_feat,
-            "item_feature_names": item_feat_names,
-            "tfidf_vectorizer": tfidf_vec,
-            "item_embedding_dense": item_dense,
-            "interactions_mat": inter_mat,
-        }
-        logger.info(f"Yeni model eğitildi (embedding={embedding_method}, mode={rec_art.mode}).")
-        dump(bundle, feat_path)
-        dump(rec_art, rec_path)
-
-    if exists(concern_path) and exists(report_path):
-        concern_art = load(concern_path)
-        concern_report = load(report_path)
-    else:
-        concern_art, concern_report = train_severity_regressor(users, colmap)
-        logger.info("Yeni severity regresyon modeli eğitildi.")
-        dump(concern_art, concern_path)
-        dump(concern_report, report_path)
-
-    return bundle, rec_art, concern_art, concern_report
+    Behavior is unchanged from the previous inline implementation; the
+    actual train-or-load/caching logic now lives in
+    `skincare.infrastructure.model_loader.load_all_artifacts` so it can be
+    reused outside Streamlit (see docs/adr/0001-domain-layer.md).
+    """
+    artifacts = load_all_artifacts(
+        users, products, interactions, colmap, embedding_method,
+        artifacts_dir=ART_DIR, data_dir=DATA_DIR,
+    )
+    return artifacts.bundle, artifacts.recommender, artifacts.concern, artifacts.concern_report
 
 
 @st.cache_resource(show_spinner=False)
 def train_eval_recommender(_users, _products, _interactions, _colmap, embedding_method: str,
                             test_size: float, min_interactions: int, random_state: int):
-    train_df, test_df = train_test_split_interactions(
-        _interactions, _colmap, test_size=test_size,
-        min_interactions_per_user=min_interactions, random_state=random_state,
-    )
-    user_feat, user_feat_names, _, _ = build_user_features(_users, _colmap)
-    item_feat, item_feat_names, _, _ = build_item_features(_products, "ingredients_clean", method=embedding_method)
+    """Thin Streamlit-caching wrapper around `infrastructure.model_loader`.
 
-    rec_art, train_mat = build_recommender(
-        users=_users, products=_products, interactions=train_df, colmap=_colmap,
-        user_features=user_feat, user_feature_names=user_feat_names,
-        item_features=item_feat, item_feature_names=item_feat_names,
-        no_components=64, loss="warp", epochs=15,
+    Behavior is unchanged; see `train_or_load_models` docstring above.
+    """
+    return infra_train_eval_recommender(
+        _users, _products, _interactions, _colmap, embedding_method,
+        test_size=test_size, min_interactions=min_interactions, random_state=random_state,
     )
-    return rec_art, train_mat, user_feat, item_feat, test_df
 
 
 def product_table(products: pd.DataFrame, recs: list[tuple[int, float]], colmap, topn: int = 10):
@@ -443,11 +396,11 @@ def main():
             st.error(f"Beklenmeyen bir hata oluştu: {e}")
             st.stop()
 
-    user_feat = bundle["user_features"]
-    item_feat = bundle["item_features"]
-    inter_mat = bundle["interactions_mat"]
-    user_ohe = bundle["user_ohe"]
-    user_ohe_cols = bundle["user_ohe_cols"]
+    user_feat = bundle.user_features
+    item_feat = bundle.item_features
+    inter_mat = bundle.interactions_mat
+    user_ohe = bundle.user_ohe
+    user_ohe_cols = bundle.user_ohe_cols
 
     tab_recs, tab_eval, tab_viz, tab_bias, tab_about = st.tabs(
         ["🎯 Öneri Al", "📈 Ne Kadar Güvenilir?", "🧬 Ürünleri Keşfet", "⚖️ Adalet Kontrolü", "ℹ️ Hakkında"]
@@ -717,11 +670,11 @@ def main():
             with st.container(border=True):
                 st.markdown("#### 🧬 Ürünler birbirine ne kadar benziyor?")
                 method2d = st.selectbox("2D indirgeme yöntemi", ["tsne", "umap"], index=0)
-                if bundle.get("item_embedding_dense") is None:
+                if bundle.item_embedding_dense is None:
                     st.write("TF-IDF çok büyük boyutlu olduğu için 2D görselleştirme üretilemedi. "
                              "Gelişmiş ayarlardan word2vec/sbert seçebilirsin.")
                 else:
-                    emb2d = reduce_to_2d(bundle["item_embedding_dense"], method=method2d)
+                    emb2d = reduce_to_2d(bundle.item_embedding_dense, method=method2d)
                     viz_df = pd.DataFrame({
                         "x": emb2d[:, 0],
                         "y": emb2d[:, 1],
