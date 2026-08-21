@@ -54,6 +54,12 @@ def fixture_data(tmp_path_factory):
     users, products, interactions = _make_fake_data()
     artifacts_dir = tmp_path_factory.mktemp("artifacts")
     data_dir = tmp_path_factory.mktemp("data")
+    # dataset_version() fingerprints the on-disk CSVs, so write real ones
+    # here rather than leaving data_dir empty (an empty dir legitimately
+    # yields "unknown" - that's a separate case, covered in test_model_loader.py).
+    users.to_csv(data_dir / "users.csv", index=False)
+    products.to_csv(data_dir / "products.csv", index=False)
+    interactions.to_csv(data_dir / "interactions.csv", index=False)
     artifacts = load_all_artifacts(
         users, products, interactions, FakeColmap(), embedding_method="tfidf",
         artifacts_dir=artifacts_dir, data_dir=data_dir,
