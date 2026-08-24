@@ -1,230 +1,367 @@
-# Yapay Zeka Destekli Kişiselleştirilmiş Cilt Bakımı ve İçerik Analizi
+# AI-Powered Personalized Skincare Recommendation & Analysis
 
-Bu repo; **AI Skincare Personalization** veri setini kullanarak:
+A Streamlit application that recommends skincare products, estimates skin-concern
+severity, and explains its own reasoning — built with a layered architecture,
+an evaluation methodology that was deliberately audited and corrected mid-project,
+and an explicit, tested (opt-in) fairness intervention for product recommendations.
 
-- Ürün içeriklerini temizleyip vektörleştirir (TF-IDF / opsiyonel Word2Vec / opsiyonel Sentence-BERT)
-- **LightFM** ile hibrit öneri sistemi kurar (user + item özellikleri); LightFM kurulu değilse
-  otomatik olarak **content-based cosine similarity** fallback'ine geçer
-- Kullanıcı **severity** hedeflerini (Acne/Dryness/Pigmentation/Aging/Sensitivity) **MultiOutputRegressor** ile tahmin eder
-- **Streamlit** arayüzünde önerileri, değerlendirme metriklerini, açıklamaları ve bias raporlarını gösterir
-- **Precision@K / Recall@K / NDCG@K / MAP@K** ile öneri kalitesini popülerlik ve rastgele
-  baseline'lara karşı ölçer
-- **SHAP** ile severity tahminlerini, **içerik örtüşmesi (ingredient overlap)** ile ürün
-  önerilerini açıklar
-- Model hata dengesi (MAE) **ve** öneri maruziyeti (exposure/fiyat/çeşitlilik) açısından
-  **iki ayrı** bias/fairness raporu üretir
-- `pytest` ile birim testleri içerir
+## Problem statement
 
-> Not: Kodlar sütun isimlerini otomatik bulacak şekilde yazılmıştır (bkz. `src/skincare/data.py`).
-> Dataset farklı sürümse bile çoğu durumda çalışır.
+Given a user's skin profile (skin type, skin tone, climate, diet), the system:
+1. Estimates severity for five skin concerns (Acne, Dryness, Pigmentation, Aging,
+   Sensitivity) via a regression model, and communicates *how reliable* each
+   individual estimate actually is rather than presenting all five with equal
+   confidence.
+2. Recommends products, with a plain-language explanation for each recommendation
+   based on shared ingredients with items the user (or a similar reference user)
+   liked.
+3. Is evaluated against random and popularity baselines using a documented,
+   corrected evaluation protocol — not just trained and shipped without
+   measurement.
+
+This project's engineering emphasis is as much on **honest measurement and
+documented decision-making** (see the ADR index below) as on the model code
+itself — several milestones exist specifically to audit, correct, or deliberately
+*not* act on the project's own earlier assumptions.
+
+## Key features
+
+- **6-tab Streamlit application**: recommendations, live evaluation, embedding
+  visualization, fairness/bias reporting, an about page, and a guided
+  "Routine Builder."
+- **Content-based recommendation** (TF-IDF over product ingredients), with an
+  optional LightFM hybrid mode if LightFM is installed — the two paths share the
+  same evaluation and explanation code.
+- **Severity estimation with reliability communication**: a regression model
+  estimates severity for 5 concerns; concerns whose model fit is empirically
+  weak are visually and textually distinguished from concerns with a genuinely
+  predictive model, instead of presenting all five as equally trustworthy.
+- **Explainability**: SHAP for severity estimates (when SHAP is installed),
+  ingredient-overlap explanations for product recommendations.
+- **Corrected, documented evaluation protocol**: Precision@K / Recall@K / NDCG@K
+  / MAP@K against random and popularity baselines, using a relevance threshold
+  and test split that were themselves audited and fixed after the original
+  protocol was found to be under-powered (see [ADR 0009](docs/adr/0009-evaluation-protocol-correction.md)).
+- **Two independent fairness analyses**: severity-prediction error balance
+  across demographic groups, and recommendation-exposure balance (price, brand
+  diversity, product uniqueness) across groups.
+- **An opt-in, tested, disabled-by-default brand-exposure fairness control**
+  for recommendations — implemented and unit-tested, but not currently invoked
+  by the live application (see below).
+- **Routine Builder**: a guided 4-question quiz that produces a single combined
+  report (estimated severity + a curated 3–5 product routine + plain-language
+  explanations), built on the same underlying services as the raw recommendation
+  tab.
+- **Layered architecture** (`domain` / `services` / `infrastructure` / `ui`)
+  with an enforced architecture-boundary test, on top of the original ML modules.
+- **120 automated tests**, `ruff`/`mypy` static analysis on the newer layers,
+  and a documented history of 10 Architecture Decision Records.
+
+## What this project does NOT claim
+
+To keep this README honest and consistent with the project's own research
+findings:
+- **No proven ranking-quality improvement is claimed** for the recommender.
+  A dedicated research effort (Milestones 3.2.2–3.2.5) found that this
+  dataset's structure (very few positive interactions per user) does not
+  currently provide enough statistical power to reliably distinguish one
+  scoring approach from another across random seeds.
+- **The brand-exposure cap does not claim to improve NDCG/MAP.** It is a
+  fairness/exposure control only — see below and [ADR 0010](docs/adr/0010-opt-in-brand-exposure-cap.md).
+- **This is not a commercially production-ready system.** It is a portfolio/
+  research project: a synthetic 600-product catalog, no payment/inventory/
+  real-user infrastructure, and several features (see "Deferred / Blocked"
+  below) were investigated and intentionally not pursued.
+- **No Open Beauty Facts or Sephora data integration exists.** Both were
+  researched as potential future data sources; neither was integrated.
 
 ---
 
-## 1) Kurulum
+## Architecture
 
-### Windows (PowerShell)
-```bash
-cd skincare_ai_project
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+```
+Streamlit UI (src/app.py)
+   │
+   ├── Tab 1 (raw recommendations) ──► recommender.py directly
+   │                                    (pre-dates the layered refactor;
+   │                                     not yet migrated to services/)
+   │
+   └── Tab 6 (Routine Builder) ──► ui/routine/*.py
+                                      │
+                                      ▼
+                                services/
+                    (severity_service, recommendation_service, report_service)
+                                      │
+                          ┌───────────┴────────────┐
+                          ▼                         ▼
+                     domain/                 infrastructure/
+              (UserProfile, SkinReport,      (model_loader: train-or-load
+               RoutineRecommendation,         + joblib caching for the
+               SeverityPrediction, ...        recommender and severity model)
+               — framework-independent,
+               no Streamlit import,
+               enforced by a boundary test)
+                          │
+                          ▼
+        Original ML modules (unchanged since before the layered
+        architecture was introduced): concern.py (severity model),
+        recommender.py (LightFM / content-based scoring, cold-start,
+        optional brand-exposure cap), features.py, preprocess.py,
+        evaluation.py, bias.py, explainability.py
+                          │
+                          ▼
+                  data/*.csv (users, products, interactions)
 ```
 
-### macOS / Linux
+`domain/` and `services/` have zero Streamlit dependency (enforced by
+`tests/test_architecture_boundaries.py`), so the same objects that back the
+Streamlit UI could in principle back a different frontend without change.
+Tab 1 (the original recommendation tab) still calls `recommender.py`
+directly rather than through `services/` — a known, intentional asymmetry
+recorded in [ADR 0010](docs/adr/0010-opt-in-brand-exposure-cap.md), not an oversight.
+
+## Data / ML pipeline
+
+- **`data.py`**: auto-detects column names from the CSVs (works even if the
+  dataset's exact column names vary).
+- **`preprocess.py`**: cleans/tokenizes product ingredients.
+- **`features.py`**: builds user features (one-hot: skin type/tone/climate/diet)
+  and item features (TF-IDF by default; optional Word2Vec/SBERT if those
+  libraries are installed).
+- **`concern.py`**: trains a `MultiOutputRegressor` to estimate severity for
+  the 5 concerns, from the same 4 user features.
+- **`recommender.py`**: builds the LightFM hybrid model if LightFM is
+  installed, otherwise a content-based cosine-similarity fallback; provides
+  cold-start recommendation (for a brand-new profile) and existing-user
+  recommendation (for a profile already in the dataset), plus the opt-in
+  brand-exposure cap described below.
+- **`evaluation.py`**: Precision@K/Recall@K/NDCG@K/MAP@K/Coverage/Diversity,
+  computed against random and popularity baselines, using a user-based
+  leave-N-out train/test split.
+- **`bias.py`**: two separate fairness measurements (severity-error balance;
+  recommendation-exposure balance) across demographic groups.
+- **`explainability.py`**: SHAP for severity, ingredient-overlap for
+  recommendations.
+
+## Recommendation system
+
+- **Content-based mode** is what actually runs unless LightFM is separately
+  installed (it is not in `requirements.txt` by default, since it frequently
+  fails to build on Windows/Python 3.12 — see `requirements.txt`'s own comment).
+  In this mode, recommendations are TF-IDF ingredient-similarity to a user's
+  own liked products (existing-user path) or to the average liked-product
+  profile of the most similar users (cold-start path).
+- **Existing-user path**: Tab 1 only, calling `recommender.recommend_for_existing_user`
+  directly.
+- **Cold-start path**: both Tab 1 and the Routine Builder (via
+  `services.recommendation_service.recommend_routine`), calling
+  `recommender.cold_start_recommend`.
+- **Opt-in brand-exposure cap** (`recommender.apply_brand_exposure_cap`,
+  wired through `recommend_routine`'s `brand_exposure_cap` parameter):
+  a deterministic, post-score reranking step that caps any single brand at
+  30% of a recommendation list. **Implemented, unit-tested (see
+  `tests/test_recommender.py`), disabled by default, and not currently
+  invoked anywhere in the live application** — `app.py` never sets
+  `brand_exposure_cap=True`. It exists as a validated capability, not a
+  shipped feature. Research (documented in [ADR 0010](docs/adr/0010-opt-in-brand-exposure-cap.md))
+  found it reliably and consistently reduces brand concentration across
+  multiple random seeds, but its effect on ranking quality (NDCG/MAP) was
+  found to be statistically indeterminate at this dataset's scale — the cap
+  is presented and tested strictly as a fairness control, never as a quality
+  improvement.
+
+## Evaluation methodology (current, live protocol)
+
+- **40% of each user's interactions are held out for testing** (a user-based
+  leave-N-out split; users with too few interactions stay entirely in the
+  training set).
+- **A rating of 3.0 or higher is treated as a "positive"/relevant interaction**
+  for Precision/Recall/NDCG/MAP purposes; lower ratings are not counted as a
+  successful recommendation.
+- Users left with zero positive interactions in their held-out test set are
+  excluded from the ranking metrics (rather than being silently scored as a
+  failure) — the excluded-user count is itself reported in the results table
+  as `n_users_zero_relevant`.
+- This is the protocol actually used by both the live Tab 2 UI and
+  `scripts/run_evaluation.py`, not merely available-but-unused — see
+  [ADR 0009](docs/adr/0009-evaluation-protocol-correction.md) for the audit
+  that led to it, including why the original 20%-split/no-threshold protocol
+  was found to be statistically under-powered.
+- The same evaluation code (`evaluation.py`) works with either the LightFM or
+  content-based scoring mode, so evaluation results are comparable across modes.
+
+## Fairness / exposure analysis
+
+Two intentionally separate measurements, because good performance on one does
+not imply good performance on the other:
+1. **Severity-error balance**: is the severity regression model's error (MAE)
+   similar across demographic groups (skin tone, budget level, diet, climate)?
+2. **Recommendation-exposure balance**: are the products actually recommended
+   to different groups similar in price, brand diversity, and uniqueness?
+
+Both are reported in Tab 4, with an automatic plain-language summary.
+
+## Routine Builder
+
+A guided, single-screen 4-question quiz (skin type, skin tone, climate, diet —
+the exact fields the severity/recommendation models use) that produces one
+combined report:
+- Estimated severity for all 5 concerns, each labeled with a plain-language
+  level (not a raw score presented as a diagnosis); concerns with a
+  statistically weak underlying model are explicitly flagged as such rather
+  than shown identically to well-supported ones.
+- 3–5 recommended products with a plain-language "why this?" explanation.
+- A permanent, visible disclaimer that this is an AI estimate, not a medical
+  diagnosis.
+
+Built on `services/report_service.py`, composing the same `severity_service`
+and `recommendation_service` used elsewhere in the codebase — not a separate,
+parallel implementation.
+
+---
+
+## Setup
+
 ```bash
-cd skincare_ai_project
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
----
+LightFM is intentionally not in `requirements.txt` (see the comment in that
+file) — the application automatically falls back to content-based scoring if
+it's absent. Install it separately (`pip install lightfm`) to enable the
+hybrid mode.
 
-## 2) Tek Komutla Çalıştırma
-
-Streamlit arayüzünü başlatır:
+## Running the application
 
 ```bash
 python run.py
-```
-
-Eğer istersen:
-```bash
+# or
 streamlit run src/app.py
 ```
 
-İlk çalıştırmada modeller eğitilip `artifacts/` klasörüne cache'lenir; sonraki
-çalıştırmalar bu cache'i kullanır (hızlıdır). Cache'i temizlemek için
-`artifacts/` klasöründeki `.joblib` dosyalarını silmen yeterli.
+Models are trained and cached to `artifacts/` on first run; subsequent runs
+reuse the cache. Delete the `.joblib` files in `artifacts/` to force retraining.
 
-### Komut satırından değerlendirme (Streamlit açmadan)
-
-Bitirme projesi raporunda kullanılabilecek metrik tablosunu doğrudan üretmek için:
+### Command-line evaluation (no Streamlit)
 
 ```bash
 python scripts/run_evaluation.py --k 10 --sample-users 500 --embedding tfidf
 ```
 
-Bu, `artifacts/evaluation_report.csv` dosyasını üretir: model, popülerlik baseline
-ve rastgele baseline'ın Precision@K / Recall@K / NDCG@K / MAP@K / Coverage /
-Diversity metriklerini karşılaştırmalı olarak içerir.
+Writes `artifacts/evaluation_report.csv` and uses the same corrected
+evaluation protocol as the live Tab 2 UI (imports the same constants from
+`evaluation.py` — see [ADR 0009](docs/adr/0009-evaluation-protocol-correction.md)).
 
-### Testleri çalıştırma
+### Tests
 
 ```bash
 pytest tests/ -v
 ```
 
----
-
-## 3) Uygulamada Neler Var?
-
-Arayüz 5 sekmeden oluşur:
-
-### 🎯 Öneriler
-- **Cold-start**: Kullanıcı bilgileri (Skin Type / Skin Tone / Climate / Diet) ile öneri üretilir.
-  - LightFM kuruluysa: yeni kullanıcının özniteliklerinden **doğrudan feature-tabanlı** tahmin
-    yapılır (gerçek cold-start; "en yakın tek kullanıcıyı kopyala" yaması değil).
-  - LightFM yoksa: en yakın 5 komşu kullanıcının ortalama etkileşim profili kullanılır.
-- **Mevcut kullanıcı**: Dataset içinden bir kullanıcı ID seçip öneri alınabilir.
-- **"Neden bu ürün önerildi?"**: önerilen ürünün, referans kullanıcının beğendiği ürünlerle
-  ortak bileşenlerini (ingredient overlap) gösterir.
-- **Severity tahmini + SHAP açıklaması**: hangi özniteliğin (ör. Skin_Type_Oily) tahmine ne
-  kadar katkı yaptığı gösterilir.
-
-### 📈 Değerlendirme
-- Kullanıcı bazlı **train/test ayrımı** (leave-N-out) ile model SADECE train verisiyle
-  yeniden eğitilir, test setindeki gizli etkileşimler tahmin edilmeye çalışılır.
-- **Precision@K, Recall@K, NDCG@K, MAP@K** hesaplanır.
-- **Popülerlik** ve **rastgele** baseline'larla karşılaştırmalı bar grafik gösterilir.
-- **Coverage** (kataloğun ne kadarı önerilebiliyor) ve **Diversity** (öneri listesi içi çeşitlilik)
-  raporlanır.
-
-### 🧬 Görselleştirme
-- Skin tone dağılımı (Plotly histogram)
-- Ürün embedding görselleştirme: t-SNE (veya UMAP varsa UMAP) ile 2D
-
-### ⚖️ Bias / Fairness
-- **Model hata dengesi**: seçilen grup koluna (Skin Tone, Budget Level, Diet, Climate) göre
-  severity regresyon modelinin MAE'si karşılaştırılır.
-- **Öneri maruziyeti (exposure)**: farklı gruplara önerilen ürünlerin ortalama fiyatı, marka
-  çeşitliliği ve benzersiz ürün sayısı karşılaştırılır — bir modelin hata dengesinde iyi olması,
-  önerilerinin de dengeli olduğu anlamına gelmez; bu ikisi ayrı ayrı ölçülür.
-- Otomatik metinsel özet (`fairness_summary`).
-
-### 🔐 Etik
-- Kısa etik/gizlilik notu ve sistemin sınırlamaları.
+120 tests across 20 files. `ruff`/`mypy` are used on the `domain/`, `services/`,
+`infrastructure/`, `i18n/`, and `ui/` layers plus `tests/` (not yet on the
+original ML modules or `app.py`, which pre-date that discipline).
 
 ---
 
-## 4) Proje Yapısı
+## Project structure
 
 ```
 skincare_ai_project/
   data/
-    users.csv
-    products.csv
-    interactions.csv
-  artifacts/                    # eğitim çıktıları + loglar burada cache'lenir
+    users.csv, products.csv, interactions.csv
+  artifacts/                        # trained-model cache + logs (gitignored content)
   scripts/
-    run_evaluation.py           # Streamlit'siz, komut satırından değerlendirme
+    run_evaluation.py               # CLI evaluation, no Streamlit required
   src/
-    app.py                      # Streamlit uygulaması (5 sekme)
+    app.py                          # Streamlit application (6 tabs)
     skincare/
-      data.py                   # veri okuma + kolon tespiti
-      preprocess.py              # ingredient temizleme
-      features.py                # TF-IDF / Word2Vec / SBERT embedding
-      recommender.py             # LightFM hibrit + content-based fallback + gerçek cold-start
-      concern.py                  # severity tahmini
-      bias.py                     # hata dengesi (MAE) + öneri maruziyeti (exposure) fairness
-      evaluation.py                # Precision@K/Recall@K/NDCG@K/MAP@K + baseline'lar + coverage/diversity
-      explainability.py            # SHAP (severity) + ingredient-overlap (öneri) açıklamaları
-      viz.py                        # t-SNE/UMAP + plotly yardımcıları
+      data.py, preprocess.py, features.py, concern.py,
+      recommender.py, evaluation.py, bias.py, explainability.py, viz.py
       utils/
-        io.py                       # joblib cache yardımcıları
-        logging_config.py           # merkezi loglama (artifacts/app.log)
-  tests/
-    test_data.py
-    test_preprocess.py
-    test_evaluation.py
-    test_concern.py
-    test_bias.py
-  run.py                          # tek komutla çalıştırma
+        io.py, logging_config.py
+      domain/                       # framework-independent value objects
+        profile.py, severity.py, recommendation.py, report.py
+      services/                     # business logic, no Streamlit import
+        severity_service.py, recommendation_service.py, report_service.py
+      infrastructure/
+        model_loader.py             # train-or-load + artifact caching
+      ui/
+        routine/                    # Routine Builder rendering
+          quiz.py, severity.py, recommendations.py, report.py, components.py
+      i18n/
+        tr.json, en.json            # Routine Builder UI strings
+  tests/                            # 20 files, 120 tests
+  docs/
+    adr/                            # 10 Architecture Decision Records (8 present)
+  run.py
+  requirements.txt
 ```
 
----
+## Architecture Decision Records
 
-## 5) Mimari Özet
+| ADR | Summary |
+|---|---|
+| [0001 — Domain layer](docs/adr/0001-domain-layer.md) | Why a framework-independent `domain/` layer exists |
+| [0002 — Services vs. UI](docs/adr/0002-services-vs-ui.md) | Why business logic is separated from Streamlit rendering |
+| [0003 — Streamlit independence](docs/adr/0003-streamlit-independence.md) | Why `domain/`/`services/` may never import Streamlit, and how that's enforced |
+| [0004 — Dataclasses for domain objects](docs/adr/0004-dataclasses-for-domain-objects.md) | Why plain frozen dataclasses were chosen over alternatives |
+| [0007 — Severity reliability communication](docs/adr/0007-severity-reliability-communication.md) | Why weak-fit severity concerns are presented differently, not recalibrated |
+| [0008 — Recommendation catalog strategy](docs/adr/0008-recommendation-catalog-strategy.md) | Why the current synthetic catalog remains the benchmark, and how richer data sources were evaluated |
+| [0009 — Evaluation protocol correction](docs/adr/0009-evaluation-protocol-correction.md) | The audit that found the original evaluation protocol under-powered, and the fix |
+| [0010 — Opt-in brand exposure cap](docs/adr/0010-opt-in-brand-exposure-cap.md) | The fairness-only brand-exposure control: what it does, why it's opt-in, and why no ranking-quality claim is made |
 
-```
-users.csv, products.csv, interactions.csv
-            │
-            ▼
-   data.py (kolon tespiti) ──► preprocess.py (ingredient temizleme)
-            │                              │
-            ▼                              ▼
-   features.build_user_features   features.build_item_features
-   (OHE: skin type/tone/climate/diet)   (TF-IDF / Word2Vec / SBERT)
-            │                              │
-            └──────────────┬───────────────┘
-                            ▼
-                  recommender.build_recommender
-             (LightFM hibrit  |  content-based fallback)
-                            │
-        ┌───────────────────┼────────────────────┐
-        ▼                   ▼                     ▼
-  recommend_for_       cold_start_recommend   evaluation.py
-  existing_user()      (gerçek feature-tabanlı  (Precision/Recall/
-                         LightFM cold-start)      NDCG/MAP + baseline'lar)
-        │                   │
-        └─────────┬─────────┘
-                   ▼
-        explainability.py (ingredient overlap)
+(ADR numbers 0005–0006 do not exist in this repository.)
 
-users.csv ──► concern.train_severity_regressor ──► predict_severity()
-                                │                          │
-                                ▼                          ▼
-                          bias.py (MAE/exposure)   explainability.explain_severity_prediction (SHAP)
-```
+## Known limitations
 
----
+- **The product catalog is synthetic, 600 products, with only 5 distinct
+  ingredient tokens** across the entire catalog — this caps how differentiated
+  content-based recommendations and their explanations can be, independent of
+  any scoring-algorithm choice.
+- **The interaction dataset has a fixed structure of exactly 5 interactions
+  per user.** This limits how much held-out test data any evaluation protocol
+  can work with, and was found (Milestone 3.2.5) to be the primary reason
+  ranking-quality comparisons between scoring approaches are not statistically
+  reliable at this dataset's current scale.
+- **No experiment in this project's history found a statistically reliable
+  ranking-quality improvement** over the baseline content-based scorer — this
+  is a documented research conclusion, not an unexamined gap.
+- **The brand-exposure cap improves fairness metrics consistently and with low
+  variance across seeds, while its effect on ranking quality remains
+  statistically indeterminate** (not proven positive, negative, or neutral —
+  see [ADR 0010](docs/adr/0010-opt-in-brand-exposure-cap.md)). It also does
+  not fully recover the uncapped baseline's catalog coverage — it trades
+  concentration for a narrower, though far less concentrated, effective catalog.
+- **No real-world, richer product catalog (e.g. with product categories) has
+  been integrated** — the current dataset has no category field at all.
 
-## 6) Değerlendirme Metodolojisi (Neden Önemli?)
+## Deferred / Blocked
 
-Önceki sürümde model hiç train/test ayrımı yapılmadan tüm veriyle eğitiliyor ve
-değerlendirilmiyordu — yani "öneriler iyi mi?" sorusunun cevabı yoktu. Bu sürümde:
+Explicitly researched and intentionally not pursued, each for a specific,
+documented reason:
 
-1. Her kullanıcının etkileşimlerinin bir kısmı (%40) **test**'e ayrılır
-   (kullanıcı bazlı leave-N-out; az etkileşimi olan kullanıcılar tamamen train'de kalır).
-   Test kümesinde 3.0 ve üzeri puanlar "olumlu" (ilgili) kabul edilir.
-2. Model SADECE train verisiyle yeniden eğitilir.
-3. Test'teki gizlenmiş etkileşimler, modelin ürettiği Top-K öneriler arasında bulunuyor mu diye
-   ölçülür (Precision@K, Recall@K, NDCG@K, MAP@K).
-4. Aynı ölçüm popülerlik ve rastgele baseline'lar için de yapılır; modelin bu basit
-   baseline'lardan gerçekten daha iyi olup olmadığı görülür.
-
-Bu metodoloji `src/skincare/evaluation.py` içinde saf pandas/numpy ile, LightFM'e bağımlı
-olmayacak şekilde yazılmıştır; bu yüzden hem LightFM hem content-based fallback modunda çalışır.
-
----
-
-## 7) Etik / Gizlilik Notu
-
-- Kişisel kimlik bilgisi yok; sadece kategorik özellikler + sayısal skorlar kullanılıyor.
-- İki ayrı bias kontrolü: (1) model hatası, (2) öneri maruziyeti — farklı skin tone / bütçe
-  gruplarında performans ve öneri kalitesi farkı raporlanıyor.
-- Model çıktıları öneri amaçlıdır; tıbbi teşhis/tedavi yerine geçmez.
-- Severity tahminleri SHAP ile, ürün önerileri ingredient-overlap ile açıklanır; sistem
-  "kara kutu" değildir.
-
----
-
-## 8) Bilinen Sınırlamalar
-
-- LightFM kurulu olmadığında content-based fallback, kullanıcı-ürün etkileşim geçmişine ve
-  TF-IDF içerik benzerliğine dayanır; kolektif filtreleme (collaborative filtering) gücü
-  LightFM moduna göre daha zayıftır.
-- SBERT / Word2Vec embedding yöntemleri opsiyonel kütüphaneler gerektirir; kurulu değilse
-  uygulama açık bir hata mesajıyla bunu bildirir.
-- Değerlendirme metrikleri sentetik veri setinin etkileşim yoğunluğuna bağlıdır; gerçek
-  kullanıcı verisiyle sonuçlar farklılık gösterebilir.
+- **Open Beauty Facts integration** — license and general approach researched
+  and found workable, but a real data sample could not be obtained: this
+  environment's network access to the data source was blocked at acquisition
+  time. No schema or integration code was written without real data to
+  verify it against.
+- **Sephora dataset integration** — the dataset's own license could not be
+  confirmed (a permissively-licensed *scraper* for the data is not the same
+  as a license for the data itself), so it was not pursued.
+- **`Age` / `Hormonal_Status` as severity-model features** — investigated;
+  `Age`'s relationship to one severity concern was found to be a deterministic
+  artifact of how the dataset was synthetically generated rather than a
+  genuine predictive signal, and `Hormonal_Status` involves sensitive
+  health-adjacent categories that would need a dedicated privacy decision
+  before collection — neither was implemented.
+- **Budget-aware recommendation filtering** — identified as a reasonable,
+  implementable feature; not built, no evidence found that made it more
+  urgent than other priorities.
+- **Further recommender scoring research** — after a multi-milestone
+  investigation (documented across several ADRs and this repository's
+  commit history) concluded that this dataset does not currently provide
+  enough evidence to justify further scoring-algorithm experiments, that
+  line of research was deliberately closed rather than continued speculatively.
