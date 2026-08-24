@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from ...domain import FeatureContribution, SeverityPrediction
 from ...i18n import load_translations, routine_strings
+from . import components
 
 # Fixed 0-10 scale, matching the existing gauges in app.py
 # (render_severity_gauges(..., max_value=10.0)) for consistency across
@@ -25,6 +26,17 @@ from ...i18n import load_translations, routine_strings
 # deliberate choice, not an oversight, despite some concerns' training
 # data not reaching 10 in practice.
 _MAX_VALUE = 10.0
+
+# Reliability threshold on held-out R² (see docs/adr/0007-severity-reliability-communication.md).
+# R² > 0 is not an arbitrary quality bar (e.g. "R² >= 0.5 is good fit") - it
+# is the mathematical definition of whether a regression model explains more
+# variance than simply predicting the target's mean. R² <= 0 means the model
+# is no better (or actively worse) than a naive constant predictor. The
+# audited per-concern values give this an unambiguous, wide-margin split:
+# Aging R²=-0.039 (below zero) vs. the next-lowest, Acne R²=0.759
+# (Pigmentation 0.940, Sensitivity 0.977, Dryness 0.980) - no value falls
+# anywhere near the threshold.
+R2_RELIABLE_THRESHOLD = 0.0
 
 # Known {ColumnName}_ prefixes this dataset's OneHotEncoder produces
 # (confirmed via OneHotEncoder.get_feature_names_out during plan review),
@@ -35,6 +47,28 @@ _KNOWN_PREFIXES = {
     "Climate_": "feature_phrase_climate",
     "Diet_": "feature_phrase_diet",
 }
+
+
+def classify_reliability(r2: float) -> str:
+    """Classifies a concern's estimate reliability from its held-out R².
+
+    Pure function, no Streamlit, no i18n - just the classification
+    decision, so it's directly unit-testable against the audited values.
+    """
+    return "reliable" if r2 > R2_RELIABLE_THRESHOLD else "limited"
+
+
+def _concern_r2(concern_report, concern_key: str) -> float | None:
+    """Looks up one concern's R² from the existing concern_report dataframe
+    (produced by concern.train_severity_regressor, unmodified). Mirrors the
+    row-lookup pattern already used by components.performance_note for the
+    same dataframe. Returns None if unavailable (defensive)."""
+    if concern_report is None or concern_report.empty:
+        return None
+    row = concern_report[concern_report["target"] == concern_key]
+    if row.empty:
+        return None
+    return float(row.iloc[0]["R2"])
 
 
 def bucket_severity(value: float, max_value: float = _MAX_VALUE) -> str:
@@ -104,6 +138,7 @@ def render(
     *,
     palette: dict[str, str],
     severity_color_fn,
+    concern_report=None,
     locale: str = "tr",
 ) -> None:
     """Renders plain-language levels + gauges + one humanized sentence per
@@ -125,6 +160,11 @@ def render(
     than imported from app.py directly: app.py calls st.set_page_config()
     at module level with no re-entry guard, so `from app import ...` from
     inside this package would re-execute it and crash Streamlit.
+
+    The gauge itself (scale, colors, fill) is unchanged regardless of a
+    concern's reliability - see docs/adr/0007: differentiation happens
+    only in the explanatory text below the gauge, preserving the existing
+    0-10 gauge convention.
     """
     import streamlit as st
 
@@ -155,12 +195,25 @@ def render(
         label = level_label(level, locale)
         pretty_concern = _concern_display_name(score.concern_key, concern_names)
 
-        explanation = next(
-            (e for e in prediction.explanations if e.concern_key == score.concern_key), None
-        )
-        sentence = (
-            humanize_top_contribution(explanation.top_contributions, locale) if explanation else None
-        )
+        r2 = _concern_r2(concern_report, score.concern_key)
+        reliability = classify_reliability(r2) if r2 is not None else "reliable"
+
+        if reliability == "limited":
+            # Decision: no SHAP "why" sentence, no standard performance
+            # sentence (which would state a specific MAE as if it carried
+            # the same meaning as for a well-fit concern) - a single,
+            # honest, plain-language note instead.
+            note = t["reliability_limited_note"]
+        else:
+            explanation = next(
+                (e for e in prediction.explanations if e.concern_key == score.concern_key), None
+            )
+            sentence = (
+                humanize_top_contribution(explanation.top_contributions, locale)
+                if explanation else None
+            )
+            performance = components.performance_note(concern_report, score.concern_key, locale)
+            note = " ".join(part for part in (sentence, performance) if part)
 
         color = severity_color_fn(score.value, _MAX_VALUE)
         value_caption = t["severity_value_caption"].format(
@@ -170,7 +223,7 @@ def render(
             f'<div class="info-card" style="border-left: 4px solid {color};">'
             f"<b>{pretty_concern}</b> — {label} "
             f'<span style="color:{palette["text_muted"]}; font-size:0.85em;">{value_caption}</span>'
-            + (f"<br><span style='font-size:0.9em;'>{sentence}</span>" if sentence else "")
+            + (f"<br><span style='font-size:0.9em;'>{note}</span>" if note else "")
             + "</div>",
             unsafe_allow_html=True,
         )

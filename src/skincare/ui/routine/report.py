@@ -120,11 +120,9 @@ def render(
         report.severity,
         palette=palette,
         severity_color_fn=severity_color_fn,
+        concern_report=concern_report,
         locale=locale,
     )
-    perf_note = components.aggregate_performance_note(concern_report, locale)
-    if perf_note:
-        st.caption(perf_note)
 
     st.markdown(t["products_section_heading"])
     recommendations.render(report.routine, locale)

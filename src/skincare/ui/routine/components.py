@@ -37,17 +37,6 @@ def performance_note(concern_report: pd.DataFrame, concern_key: str, locale: str
     return routine_strings(locale)["performance_note_template"].format(mae=f"{mae:.1f}")
 
 
-def aggregate_performance_note(concern_report: pd.DataFrame, locale: str = "tr") -> str | None:
-    """One combined sentence across all concerns' MAE, shown once beneath
-    the whole severity section rather than repeating a performance note
-    5 times - keeps the primary view to "one honest sentence," per the
-    approved plan's target journey."""
-    if concern_report is None or concern_report.empty or "MAE" not in concern_report.columns:
-        return None
-    mean_mae = float(concern_report["MAE"].mean())
-    return routine_strings(locale)["performance_note_template"].format(mae=f"{mean_mae:.1f}")
-
-
 def render_disclaimer(locale: str = "tr") -> None:
     import streamlit as st
 

@@ -49,6 +49,7 @@
     "why_this_fallback": "No clear shared ingredient found; this recommendation may come from collective interaction patterns instead.",
     "no_products_found": "We couldn't find a strong match for this profile yet. Try a different combination of answers.",
     "performance_note_template": "This estimate has historically been off by about ±{mae} points on average - a statistical approximation, not a precise diagnosis.",
+    "reliability_limited_note": "For this estimate, the profile information available doesn't provide enough personal signal. The result may reflect a general pattern rather than a prediction tailored to your specific answers.",
     "disclaimer": "⚠️ This routine is an AI-generated **suggestion** - not a medical diagnosis or treatment. Please see a dermatologist for serious or persistent skin concerns.",
     "price_suffix": "₺"
   }

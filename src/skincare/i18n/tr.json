@@ -49,6 +49,7 @@
     "why_this_fallback": "Belirgin bir ortak bileşen bulunamadı; bu öneri kolektif etkileşim örüntülerinden geliyor olabilir.",
     "no_products_found": "Bu profil için henüz güçlü bir eşleşme bulamadık. Farklı seçenekler deneyebilirsin.",
     "performance_note_template": "Bu tahmin geçmişte ortalama ±{mae} puan sapma gösterdi — kesin bir teşhis değil, istatistiksel bir yaklaşımdır.",
+    "reliability_limited_note": "Bu tahmin için elindeki profil bilgileri yeterli bir kişisel sinyal sağlamıyor. Sonuç, senin cevaplarına özel bir tahminden çok genel bir örüntüyü yansıtıyor olabilir.",
     "disclaimer": "⚠️ Bu rutin, yapay zeka tarafından oluşturulan bir **öneridir** — tıbbi bir teşhis ya da tedavi değildir. Ciddi veya kalıcı cilt sorunlarında lütfen bir dermatoloğa danış.",
     "price_suffix": "₺"
   }

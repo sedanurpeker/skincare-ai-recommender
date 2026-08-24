@@ -1,7 +1,10 @@
 from skincare.domain import FeatureContribution
 from skincare.ui.routine.severity import (
+    R2_RELIABLE_THRESHOLD,
     _concern_display_name,
+    _concern_r2,
     bucket_severity,
+    classify_reliability,
     humanize_contribution,
     humanize_top_contribution,
     level_label,
@@ -76,3 +79,67 @@ def test_concern_display_name_uses_i18n_table_when_present():
 
 def test_concern_display_name_falls_back_when_not_in_table():
     assert _concern_display_name("Unknown_Concern_Severity", {}) == "Unknown Concern"
+
+
+# --- classify_reliability: exact audited values ---
+
+def test_classify_reliability_aging_is_limited():
+    assert classify_reliability(-0.038891) == "limited"
+
+
+def test_classify_reliability_acne_is_reliable():
+    assert classify_reliability(0.758724) == "reliable"
+
+
+def test_classify_reliability_pigmentation_is_reliable():
+    assert classify_reliability(0.939795) == "reliable"
+
+
+def test_classify_reliability_sensitivity_is_reliable():
+    assert classify_reliability(0.977487) == "reliable"
+
+
+def test_classify_reliability_dryness_is_reliable():
+    assert classify_reliability(0.980480) == "reliable"
+
+
+def test_classify_reliability_boundary_exactly_zero_is_limited():
+    """R² == 0 means 'no better than the naive mean baseline' - not an
+    improvement, so it must not be classified reliable."""
+    assert classify_reliability(0.0) == "limited"
+
+
+def test_classify_reliability_boundary_just_above_zero_is_reliable():
+    assert classify_reliability(0.0001) == "reliable"
+
+
+def test_classify_reliability_boundary_just_below_zero_is_limited():
+    assert classify_reliability(-0.0001) == "limited"
+
+
+def test_classify_reliability_matches_threshold_constant():
+    assert classify_reliability(R2_RELIABLE_THRESHOLD) == "limited"
+
+
+def test_concern_r2_looks_up_correct_row():
+    import pandas as pd
+
+    report = pd.DataFrame([
+        {"target": "Acne_Severity", "MAE": 1.27, "R2": 0.759},
+        {"target": "Aging_Severity", "MAE": 1.12, "R2": -0.039},
+    ])
+    assert _concern_r2(report, "Acne_Severity") == 0.759
+    assert _concern_r2(report, "Aging_Severity") == -0.039
+
+
+def test_concern_r2_missing_concern_returns_none():
+    import pandas as pd
+
+    report = pd.DataFrame([{"target": "Acne_Severity", "MAE": 1.27, "R2": 0.759}])
+    assert _concern_r2(report, "Dryness_Severity") is None
+
+
+def test_concern_r2_empty_report_returns_none():
+    import pandas as pd
+
+    assert _concern_r2(pd.DataFrame(), "Acne_Severity") is None
