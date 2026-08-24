@@ -27,6 +27,8 @@ from skincare.preprocess import add_clean_columns
 from skincare.features import build_user_features, build_item_features
 from skincare.recommender import build_recommender, make_score_fn, has_lightfm
 from skincare.evaluation import (
+    DEFAULT_POSITIVE_RATING_THRESHOLD,
+    RECOMMENDED_EVAL_TEST_SIZE,
     train_test_split_interactions,
     evaluate_recommender,
     popularity_ranking,
@@ -44,7 +46,7 @@ def main():
     parser.add_argument("--k", type=int, default=10, help="Top-K")
     parser.add_argument("--sample-users", type=int, default=500, help="Değerlendirilecek kullanıcı sayısı (hız için örneklenir)")
     parser.add_argument("--embedding", type=str, default="tfidf", choices=["tfidf", "word2vec", "sbert"])
-    parser.add_argument("--test-size", type=float, default=0.2)
+    parser.add_argument("--test-size", type=float, default=RECOMMENDED_EVAL_TEST_SIZE)
     parser.add_argument("--min-interactions", type=int, default=5)
     parser.add_argument("--random-state", type=int, default=42)
     args = parser.parse_args()
@@ -88,6 +90,7 @@ def main():
         score_fn, sample_ids, rec_art.user_id_map, rec_art.item_id_map,
         train_inter_mat, test_df, colmap, item_features=item_feat,
         k=args.k, method_name=f"model_{rec_art.mode}_{args.embedding}",
+        rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
     ))
 
     # --- Popularity baseline
@@ -104,6 +107,7 @@ def main():
         pop_score_fn, sample_ids, rec_art.user_id_map, rec_art.item_id_map,
         train_inter_mat, test_df, colmap, item_features=item_feat,
         k=args.k, method_name="baseline_popularity",
+        rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
     ))
 
     # --- Random baseline
@@ -117,6 +121,7 @@ def main():
         random_score_fn, sample_ids, rec_art.user_id_map, rec_art.item_id_map,
         train_inter_mat, test_df, colmap, item_features=item_feat,
         k=args.k, method_name="baseline_random",
+        rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
     ))
 
     report = results_to_dataframe(results)

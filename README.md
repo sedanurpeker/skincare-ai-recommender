@@ -194,8 +194,9 @@ users.csv ──► concern.train_severity_regressor ──► predict_severity(
 Önceki sürümde model hiç train/test ayrımı yapılmadan tüm veriyle eğitiliyor ve
 değerlendirilmiyordu — yani "öneriler iyi mi?" sorusunun cevabı yoktu. Bu sürümde:
 
-1. Her kullanıcının etkileşimlerinin bir kısmı (varsayılan %20) **test**'e ayrılır
+1. Her kullanıcının etkileşimlerinin bir kısmı (%40) **test**'e ayrılır
    (kullanıcı bazlı leave-N-out; az etkileşimi olan kullanıcılar tamamen train'de kalır).
+   Test kümesinde 3.0 ve üzeri puanlar "olumlu" (ilgili) kabul edilir.
 2. Model SADECE train verisiyle yeniden eğitilir.
 3. Test'teki gizlenmiş etkileşimler, modelin ürettiği Top-K öneriler arasında bulunuyor mu diye
    ölçülür (Precision@K, Recall@K, NDCG@K, MAP@K).
