@@ -23,6 +23,8 @@ from skincare.concern import predict_severity
 from skincare.bias import bias_report_by_group, recommendation_exposure_by_group, fairness_summary
 from skincare.viz import reduce_to_2d
 from skincare.evaluation import (
+    DEFAULT_POSITIVE_RATING_THRESHOLD,
+    RECOMMENDED_EVAL_TEST_SIZE,
     evaluate_recommender,
     popularity_ranking,
     results_to_dataframe,
@@ -550,15 +552,19 @@ def main():
         )
 
         with st.container(border=True):
-            c1, c2, c3 = st.columns(3)
+            c1, c2 = st.columns(2)
             with c1:
                 eval_k = st.slider("Değerlendirme Top-K", 5, 30, 10, key="eval_k",
                                     help="Her kullanıcı için en iyi kaç öneriye bakılacak.")
             with c2:
                 sample_n = st.slider("Kaç kullanıcı üzerinde test edilsin?", 50, 2000, 300, step=50)
-            with c3:
-                test_size = st.slider("Test oranı", 0.1, 0.4, 0.2, step=0.05,
-                                       help="Her kullanıcının etkileşimlerinin ne kadarı gizlenip tahmin edilmeye çalışılacak.")
+
+            st.caption(
+                "Değerlendirme protokolü: kullanıcı etkileşimlerinin %40'ı test için ayrılır; "
+                "3.0 ve üzeri puanlar \"olumlu\" kabul edilir. Test kümesinde olumlu ürünü "
+                "olmayan kullanıcılar sıralama metriklerine dahil edilmez (bu kullanıcı "
+                "sayısı tabloda ayrıca gösterilir)."
+            )
 
             run_eval = st.button("🚀 Değerlendirmeyi çalıştır", type="primary")
 
@@ -567,7 +573,7 @@ def main():
                 try:
                     eval_rec_art, train_mat, eval_user_feat, eval_item_feat, test_df = train_eval_recommender(
                         users, products, interactions, colmap, embedding_method,
-                        test_size=test_size, min_interactions=5, random_state=42,
+                        test_size=RECOMMENDED_EVAL_TEST_SIZE, min_interactions=5, random_state=42,
                     )
 
                     rng = np.random.RandomState(42)
@@ -580,6 +586,7 @@ def main():
                         score_fn, sample_ids, eval_rec_art.user_id_map, eval_rec_art.item_id_map,
                         train_mat, test_df, colmap, item_features=eval_item_feat,
                         k=eval_k, method_name=f"Model ({eval_rec_art.mode})",
+                        rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
                     ))
 
                     n_items = train_mat.shape[1]
@@ -590,6 +597,7 @@ def main():
                         lambda _u: pop_scores, sample_ids, eval_rec_art.user_id_map, eval_rec_art.item_id_map,
                         train_mat, test_df, colmap, item_features=eval_item_feat,
                         k=eval_k, method_name="En Popülerler (baseline)",
+                        rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
                     ))
 
                     rng2 = np.random.RandomState(43)
@@ -597,6 +605,7 @@ def main():
                         lambda _u: rng2.rand(n_items), sample_ids, eval_rec_art.user_id_map, eval_rec_art.item_id_map,
                         train_mat, test_df, colmap, item_features=eval_item_feat,
                         k=eval_k, method_name="Rastgele (baseline)",
+                        rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
                     ))
 
                     report = results_to_dataframe(results)
@@ -638,6 +647,8 @@ def main():
                 - **MAP@K**: Tüm isabetlerin ortalama sıralama kalitesi.
                 - **Coverage**: Kataloğun ne kadarı en az bir kez önerilebiliyor.
                 - **Diversity**: Bir öneri listesindeki ürünlerin birbirinden ne kadar farklı olduğu.
+                - **n_users_zero_relevant**: Test kümesinde "olumlu" (≥3.0) hiç ürünü olmayan
+                  ve bu yüzden sıralama metriklerine dahil edilmeyen kullanıcı sayısı.
                 """)
             st.dataframe(report, use_container_width=True, hide_index=True)
         else:
