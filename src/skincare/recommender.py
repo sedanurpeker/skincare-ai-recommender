@@ -346,6 +346,7 @@ def cold_start_recommend(
     interactions_mat: csr_matrix,
     k: int = 10,
     n_neighbors: int = 5,
+    n_candidates: int | None = None,
 ):
     """
     Cold-start (hiç etkileşimi olmayan yeni kullanıcı) için öneri üretir.
@@ -357,6 +358,20 @@ def cold_start_recommend(
       profillerinin ortalaması alınarak (tek komşuya aşırı duyarlılığı azaltmak için)
       bir "sanal kullanıcı" vektörü oluşturulur ve buna göre item benzerliği hesaplanır.
 
+    Parameters
+    ----------
+    n_candidates : optional, Milestone 3.3. When None (default), behavior is
+        byte-identical to before this parameter existed - exactly `k` items
+        are returned. When set to a value > k, this many top-ranked items
+        are returned instead of just k, using the EXACT SAME scores already
+        computed internally (neighbor selection, averaging, and the
+        underlying similarity computation are entirely unchanged) - purely
+        how many of the same ranking are returned, to give a caller (e.g.
+        `services.recommendation_service.recommend_routine`'s optional
+        `brand_exposure_cap`) a larger candidate pool to select from
+        without altering the ranking itself. See
+        docs/adr/0010-opt-in-brand-exposure-cap.md.
+
     Returns
     -------
     (reference_user_id, similarity, recs)
@@ -365,6 +380,8 @@ def cold_start_recommend(
         similarity: en benzer kullanıcıyla olan cosine benzerliği
         recs: [(Product_ID, score), ...]
     """
+    return_count = n_candidates if (n_candidates is not None and n_candidates > k) else k
+
     X_new = pd.DataFrame([new_user_profile])[user_ohe_cols].fillna("Unknown").astype(str)
     new_feat = user_ohe.transform(X_new)
 
@@ -376,7 +393,7 @@ def cold_start_recommend(
     if art.mode == "lightfm":
         if not _HAS_LIGHTFM or art.model is None:
             raise RuntimeError("LightFM modu seçili ama LightFM yüklenmemiş görünüyor.")
-        recs = _true_lightfm_cold_start(art, new_feat, item_features, k=k)
+        recs = _true_lightfm_cold_start(art, new_feat, item_features, k=return_count)
         return best_user_id, best_sim, recs
 
     # --- content-based fallback: en yakın N komşunun ortalama profili
@@ -397,8 +414,91 @@ def cold_start_recommend(
         scores = np.asarray(interactions_mat.sum(axis=0)).ravel()
 
     scores = np.asarray(scores, dtype=np.float32)
-    k = min(k, len(scores))
-    top = np.argpartition(-scores, k - 1)[:k]
+    return_count = min(return_count, len(scores))
+    top = np.argpartition(-scores, return_count - 1)[:return_count]
     top = top[np.argsort(-scores[top])]
     recs = [(art.inv_item_id_map[i], float(scores[i])) for i in top]
     return best_user_id, best_sim, recs
+
+
+# ------------------------------
+# Opt-in fairness/exposure post-processing (Milestone 3.3)
+# ------------------------------
+
+_UNKNOWN_BRAND_SENTINEL = "__unknown__"
+
+
+def apply_brand_exposure_cap(
+    candidates: list[tuple[int, float]],
+    brand_lookup: dict[int, str],
+    k: int,
+    max_brand_fraction: float = 0.3,
+) -> list[tuple[int, float]]:
+    """Deterministic, opt-in post-score selection layer (Milestone 3.3 -
+    see docs/adr/0010-opt-in-brand-exposure-cap.md).
+
+    Does NOT modify, recompute, or reweight any score. Given an
+    already-ranked `candidates` list (typically the output of
+    `cold_start_recommend(..., n_candidates=N)` for N > k), this walks the
+    SAME score-descending order and greedily selects up to
+    `floor(k * max_brand_fraction)` (minimum 1) items per brand, returning
+    exactly `min(k, len(deduplicated candidates))` (Product_ID, score)
+    pairs with each pair's score identical to its value in `candidates`.
+
+    This is a fairness/exposure control only - it makes no ranking-quality
+    claim (the empirical relevance effect was found indeterminate across
+    seeds; see Milestones 3.2.4-3.2.6). It is never called unless a caller
+    explicitly opts in (`recommendation_service.recommend_routine`'s
+    `brand_exposure_cap=True`); no existing default behavior changes.
+
+    Edge cases (all explicitly designed, not incidental):
+    - Missing/blank brand values are grouped under one deterministic
+      sentinel bucket (`_UNKNOWN_BRAND_SENTINEL`) so they remain subject
+      to the cap rather than bypassing it.
+    - Duplicate Product_IDs in `candidates` are defensively deduplicated
+      (keeping the first/highest-ranked occurrence) before selection.
+    - If too few distinct brands are present to fill `k` slots while
+      respecting the cap (e.g. <4 brands at a 30% cap), remaining slots
+      are backfilled from the highest-scoring still-unselected candidates
+      regardless of brand, in their original score order - the function
+      still returns `min(k, len(deduplicated candidates))` items; the cap
+      becomes a soft ceiling only in this circumstance, never a reason to
+      return fewer products than would otherwise be available.
+    - Ties in score preserve `candidates`' own given order (stable
+      iteration) - no randomness is introduced anywhere in this function.
+
+    Deliberately NOT a round-robin/alphabetical rotation (that approach,
+    labeled V9 in the underlying research, was found to reduce ranking
+    quality more than this greedy-with-backfill approach, labeled V8/
+    V8-cap30, without a compensating fairness advantage - see Milestone
+    3.2.3's research report).
+    """
+    cap_count = max(1, int(k * max_brand_fraction + 1e-9))
+
+    deduped: list[tuple[int, float]] = []
+    seen_ids: set[int] = set()
+    for pid, score in candidates:
+        if pid in seen_ids:
+            continue
+        seen_ids.add(pid)
+        deduped.append((pid, score))
+
+    selected: list[tuple[int, float]] = []
+    brand_counts: dict[str, int] = {}
+    skipped: list[tuple[int, float]] = []
+
+    for pid, score in deduped:
+        brand = brand_lookup.get(pid) or _UNKNOWN_BRAND_SENTINEL
+        if brand_counts.get(brand, 0) >= cap_count:
+            skipped.append((pid, score))
+            continue
+        selected.append((pid, score))
+        brand_counts[brand] = brand_counts.get(brand, 0) + 1
+        if len(selected) >= k:
+            break
+
+    if len(selected) < k and skipped:
+        needed = k - len(selected)
+        selected.extend(skipped[:needed])
+
+    return selected[:k]
