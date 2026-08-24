@@ -16,13 +16,40 @@ Tüm fonksiyonlar saf numpy/pandas ile yazılmıştır; LightFM'e bağımlı de�
 bu yüzden `recommender.py`'deki hem "lightfm" hem "content" modlarıyla çalışır.
 """
 
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
-from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
-
 from scipy.sparse import csr_matrix
 from sklearn.metrics.pairwise import cosine_similarity
+
+# ---------------------------------------------------------------------------
+# 0) Evaluation protocol constants (Milestone 3.2.1)
+# ---------------------------------------------------------------------------
+
+#: Empirically-justified "positive interaction" cutoff for the existing
+#: `rating_threshold` parameter on `evaluate_recommender`/
+#: `_relevant_items_for_user` (both unchanged by this constant's addition -
+#: their own default remains `None`, preserving prior behavior for any
+#: caller that doesn't opt in). 3.0 is the exact numeric midpoint of the
+#: 1-5 rating scale: at the current dataset's fixed test-set size (see
+#: RECOMMENDED_EVAL_TEST_SIZE below), it retains ~76% of test interactions
+#: as "relevant" while leaving only ~7% of evaluated users with zero
+#: relevant test items - see docs/adr/0009-evaluation-protocol-correction.md
+#: for the full threshold comparison this value was chosen from.
+DEFAULT_POSITIVE_RATING_THRESHOLD = 3.0
+
+#: Empirically-justified `test_size` for `train_test_split_interactions`
+#: when a positive-rating threshold is applied. Every user in the current
+#: dataset has exactly 5 interactions (std=0.0, confirmed), so the default
+#: test_size=0.2 leaves only 1 test interaction/user - too few for any
+#: rating_threshold to leave most users with a non-empty relevant set.
+#: 0.4 (2 test / 3 train per user) reduces zero-relevant-user exclusion
+#: from ~24% to ~7% at DEFAULT_POSITIVE_RATING_THRESHOLD, without halving
+#: the training data the way test_size=0.6 would - see the ADR for the
+#: full comparison.
+RECOMMENDED_EVAL_TEST_SIZE = 0.4
 
 
 # ---------------------------------------------------------------------------
@@ -35,7 +62,7 @@ def train_test_split_interactions(
     test_size: float = 0.2,
     min_interactions_per_user: int = 5,
     random_state: int = 42,
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Her kullanıcının etkileşimlerinden bir kısmını test'e ayırır (leave-N-out).
     Az etkileşimi olan kullanıcılar (min_interactions_per_user altı) tamamen
@@ -140,7 +167,7 @@ def random_recommend(n_items: int, k: int, rng: np.random.RandomState) -> np.nda
 # 4) Coverage & Diversity
 # ---------------------------------------------------------------------------
 
-def catalog_coverage(all_recommended_item_indices: List[Sequence[int]], n_items: int) -> float:
+def catalog_coverage(all_recommended_item_indices: list[Sequence[int]], n_items: int) -> float:
     """Önerilen (tekrar sayılmayan) benzersiz item oranı."""
     if n_items == 0:
         return 0.0
@@ -183,10 +210,20 @@ class EvalResult:
     coverage: float
     diversity: float
     n_users_evaluated: int
+    #: Users in `users_to_eval` who had a non-empty test set but ZERO
+    #: relevant items after applying `rating_threshold` (e.g. every one of
+    #: their test interactions was rated below the threshold). These users
+    #: are correctly excluded from precision/recall/etc (they have no way
+    #: to "succeed" on this metric with no positive target), not silently
+    #: scored as a 0.0 failure - this field makes that exclusion visible
+    #: instead of hidden inside n_users_evaluated's shortfall from
+    #: len(users_to_eval). Defaults to 0 for backward compatibility with
+    #: any existing construction of EvalResult that doesn't pass it.
+    n_users_zero_relevant: int = 0
 
 
-def _relevant_items_for_user(test_df: pd.DataFrame, colmap, uid: int, item_id_map: Dict[int, int],
-                              rating_threshold: Optional[float] = None) -> set:
+def _relevant_items_for_user(test_df: pd.DataFrame, colmap, uid: int, item_id_map: dict[int, int],
+                              rating_threshold: float | None = None) -> set:
     ucol, icol, rcol = colmap.user_id, colmap.product_id, colmap.rating
     sub = test_df[test_df[ucol].astype(int) == uid]
     if rcol and rcol in sub.columns and rating_threshold is not None:
@@ -198,15 +235,15 @@ def _relevant_items_for_user(test_df: pd.DataFrame, colmap, uid: int, item_id_ma
 def evaluate_recommender(
     score_fn: Callable[[int], np.ndarray],
     users_to_eval: Sequence[int],
-    user_id_map: Dict[int, int],
-    item_id_map: Dict[int, int],
+    user_id_map: dict[int, int],
+    item_id_map: dict[int, int],
     train_interactions_mat: csr_matrix,
     test_df: pd.DataFrame,
     colmap,
-    item_features: Optional[csr_matrix] = None,
+    item_features: csr_matrix | None = None,
     k: int = 10,
     method_name: str = "model",
-    rating_threshold: Optional[float] = None,
+    rating_threshold: float | None = None,
 ) -> EvalResult:
     """
     Genel amaçlı değerlendirme fonksiyonu.
@@ -218,8 +255,9 @@ def evaluate_recommender(
     """
     n_items = train_interactions_mat.shape[1]
     precisions, recalls, ndcgs, maps, diversities = [], [], [], [], []
-    all_recs: List[Sequence[int]] = []
+    all_recs: list[Sequence[int]] = []
     n_eval = 0
+    n_zero_relevant = 0
 
     for uid in users_to_eval:
         if uid not in user_id_map:
@@ -227,6 +265,7 @@ def evaluate_recommender(
         uidx = user_id_map[uid]
         relevant = _relevant_items_for_user(test_df, colmap, uid, item_id_map, rating_threshold)
         if not relevant:
+            n_zero_relevant += 1
             continue
 
         scores = np.asarray(score_fn(uidx), dtype=np.float64).copy()
@@ -260,10 +299,11 @@ def evaluate_recommender(
         coverage=float(coverage),
         diversity=float(np.mean(diversities)) if diversities else 0.0,
         n_users_evaluated=n_eval,
+        n_users_zero_relevant=n_zero_relevant,
     )
 
 
-def results_to_dataframe(results: List[EvalResult]) -> pd.DataFrame:
+def results_to_dataframe(results: list[EvalResult]) -> pd.DataFrame:
     rows = [
         {
             "method": r.method,
@@ -275,6 +315,7 @@ def results_to_dataframe(results: List[EvalResult]) -> pd.DataFrame:
             "Coverage": r.coverage,
             "Diversity": r.diversity,
             "n_users": r.n_users_evaluated,
+            "n_users_zero_relevant": r.n_users_zero_relevant,
         }
         for r in results
     ]
