@@ -120,7 +120,7 @@ The engineering emphasis is as much on **honest measurement and documented decis
   - Ruff static analysis
   - mypy static type checking
   - Architecture boundary tests
-  - 18-commit linear development history
+  - A linear, documented Git history
   - 8 Architecture Decision Records
 
 ---
