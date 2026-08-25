@@ -226,6 +226,7 @@ parallel implementation.
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+pip install -r requirements-dev.txt   # optional: needed only to run tests/ruff/mypy
 ```
 
 LightFM is intentionally not in `requirements.txt` (see the comment in that
@@ -262,7 +263,14 @@ pytest tests/ -v
 
 120 tests across 20 files. `ruff`/`mypy` are used on the `domain/`, `services/`,
 `infrastructure/`, `i18n/`, and `ui/` layers plus `tests/` (not yet on the
-original ML modules or `app.py`, which pre-date that discipline).
+original ML modules or `app.py`, which pre-date that discipline). Their exact
+scope/rules are formalized in `pyproject.toml`, so once `requirements-dev.txt`
+is installed they can be run without any extra flags:
+
+```bash
+ruff check src/skincare/domain src/skincare/services src/skincare/infrastructure src/skincare/i18n src/skincare/ui tests
+mypy   # scope is defined in pyproject.toml's [tool.mypy] "files" list
+```
 
 ---
 

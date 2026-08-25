@@ -1,0 +1,14 @@
+# Development/quality tooling - install in addition to requirements.txt:
+#   pip install -r requirements.txt -r requirements-dev.txt
+#
+# requirements.txt stays focused on runtime/application dependencies;
+# this file covers what a contributor needs to run the test suite and
+# the same ruff/mypy checks used throughout this project's development
+# history (their exact scope/config now lives in pyproject.toml).
+
+pytest>=8.0.0
+# (pytest is already listed in requirements.txt too - repeated here so
+# this file is a self-contained "what do I need to run checks" reference)
+pytest-cov>=7.0.0
+ruff>=0.16.0
+mypy>=2.0.0

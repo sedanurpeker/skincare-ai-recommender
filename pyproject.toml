@@ -1,0 +1,51 @@
+[tool.ruff]
+# Formalizes the exact line-length used manually throughout every previous
+# milestone's ruff invocations. This does NOT change which files are
+# checked - ruff has no built-in "enforced scope allowlist" concept
+# (only exclude/extend-exclude, a blacklist), so the enforced scope
+# continues to be whichever paths are passed explicitly on the command
+# line, exactly as before this file existed. Running bare `ruff check .`
+# will check the whole repository (including src/app.py and the original
+# ML modules, which have never been part of the enforced scope) - this is
+# unchanged behavior, not a regression introduced by this file.
+line-length = 110
+
+[tool.ruff.lint]
+# Matches --select F,I,E,W,UP used in every prior milestone's ruff command.
+select = ["F", "I", "E", "W", "UP"]
+
+# Enforced scope (run explicitly - do NOT rely on a bare `ruff check .`):
+#   ruff check src/skincare/domain src/skincare/services \
+#       src/skincare/infrastructure src/skincare/i18n src/skincare/ui tests
+#
+# Excluded from this scope (pre-existing, disclosed technical debt, not
+# to be silently cleaned up by the presence of this file):
+#   - src/app.py, src/skincare/recommender.py, and the other original ML
+#     modules (concern.py, features.py, preprocess.py, evaluation.py,
+#     bias.py, explainability.py, viz.py, data.py) - never enforced.
+#   - tests/test_bias.py, tests/test_concern.py, tests/test_data.py,
+#     tests/test_preprocess.py - grandfathered legacy findings (import
+#     sort order, one long line) present since the original baseline.
+
+[tool.mypy]
+# Matches --ignore-missing-imports --follow-imports=silent used in every
+# prior milestone's mypy command. follow_imports="silent" is what keeps
+# mypy from reporting on pre-existing type gaps in legacy modules
+# (recommender.py, features.py, evaluation.py) that the enforced-scope
+# files import but don't own.
+ignore_missing_imports = true
+follow_imports = "silent"
+
+# `files` is mypy's native allowlist - unlike ruff, this makes a bare
+# `mypy` invocation (no path arguments) safe by construction: it can only
+# ever check the 5 directories listed below, never expand to app.py,
+# recommender.py, or any other file, regardless of future repository
+# growth. This is the exact scope used throughout every prior milestone
+# (19 source files as of this writing).
+files = [
+    "src/skincare/domain",
+    "src/skincare/services",
+    "src/skincare/infrastructure",
+    "src/skincare/i18n",
+    "src/skincare/ui",
+]
