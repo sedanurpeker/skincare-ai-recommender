@@ -23,6 +23,8 @@ import pandas as pd
 from typing import Dict, List, Optional
 from sklearn.metrics import mean_absolute_error
 
+from .i18n import value_label
+
 
 # ---------------------------------------------------------------------------
 # 1) Performans (hata) dengesi
@@ -154,13 +156,13 @@ def fairness_summary(mae_report: pd.DataFrame, exposure_report: pd.DataFrame, pr
         best = mae_report.iloc[0]
         lines.append(
             f"Model hatası (MAE) gruplar arasında {spread:.3f} birim fark gösteriyor "
-            f"(en iyi: {best.iloc[0]}, en kötü: {worst.iloc[0]})."
+            f"(en iyi: {value_label(best.iloc[0])}, en kötü: {value_label(worst.iloc[0])})."
         )
     if exposure_report is not None and not exposure_report.empty and "avg_recommended_price" in exposure_report.columns:
         prices = exposure_report["avg_recommended_price"].dropna()
         if len(prices) > 1 and prices.min() > 0:
             rel_gap = (prices.max() - prices.min()) / prices.min()
-            flag = "⚠️ dikkat çekici" if rel_gap > price_gap_threshold else "kabul edilebilir"
+            flag = "dikkat çekici" if rel_gap > price_gap_threshold else "kabul edilebilir"
             lines.append(
                 f"Gruplara önerilen ürünlerin ortalama fiyatı arasında %{rel_gap*100:.1f} "
                 f"göreli fark var ({flag})."

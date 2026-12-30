@@ -47,3 +47,20 @@ def routine_strings(locale: str = DEFAULT_LOCALE) -> dict:
     without touching every caller.
     """
     return load_translations(locale).get("routine", {})
+
+
+def value_label(value: str, locale: str = DEFAULT_LOCALE) -> str:
+    """Display text for a raw dataset value, e.g. 'Oily' -> 'Yağlı'."""
+    return load_translations(locale)["values"].get(str(value), str(value).replace("_", " "))
+
+
+def column_label(column: str, locale: str = DEFAULT_LOCALE) -> str:
+    """Display text for a dataset column, e.g. 'Skin_Tone' -> 'Cilt tonu'."""
+    table = load_translations(locale)
+    return table["columns"].get(column) or table["concerns"].get(column, column.replace("_", " "))
+
+
+def sort_values(options: list[str], locale: str = DEFAULT_LOCALE) -> list[str]:
+    """Orders dataset values as listed in the translation table, unknown values last."""
+    order = {value: i for i, value in enumerate(load_translations(locale)["values"])}
+    return sorted(options, key=lambda option: (order.get(option, len(order)), option))

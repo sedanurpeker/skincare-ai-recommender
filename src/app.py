@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 sys.path.append(str(Path(__file__).resolve().parent))
@@ -34,6 +35,7 @@ from skincare.explainability import (
     explain_recommendation_by_ingredient_overlap,
     top_rated_items_for_user,
 )
+from skincare.i18n import column_label, sort_values, value_label
 from skincare.infrastructure.model_loader import (
     load_all_artifacts,
     train_eval_recommender as infra_train_eval_recommender,
@@ -48,7 +50,7 @@ ART_DIR = ROOT / "artifacts"
 
 logger = setup_logging(ART_DIR)
 
-st.set_page_config(page_title="Cilt Bakımı AI", page_icon="🧴", layout="wide")
+st.set_page_config(page_title="Cilt Bakımı AI", layout="wide")
 
 
 # =============================================================================
@@ -232,6 +234,16 @@ def inject_css():
     """, unsafe_allow_html=True)
 
 
+def available_embedding_methods() -> list[str]:
+    """Yalnızca kütüphanesi kurulu olan içerik analiz yöntemlerini döndürür."""
+    methods = ["tfidf"]
+    if find_spec("gensim"):
+        methods.append("word2vec")
+    if find_spec("sentence_transformers"):
+        methods.append("sbert")
+    return methods
+
+
 def section_intro(chip: str, description: str):
     st.markdown(f"""
     <div class="section-chip">{chip}</div>
@@ -251,7 +263,7 @@ def severity_color(value: float, max_value: float = 10.0) -> str:
 def render_severity_gauges(pred: dict, max_value: float = 10.0):
     html = ""
     for label, value in pred.items():
-        pretty = label.replace("_", " ").replace("Severity", "").strip()
+        pretty = column_label(label)
         ratio = min(max(value / max_value, 0), 1) * 100
         color = severity_color(value, max_value)
         html += f"""
@@ -306,12 +318,38 @@ def train_eval_recommender(_users, _products, _interactions, _colmap, embedding_
     )
 
 
+EVAL_COLUMNS = {
+    "method": "Yöntem", "k": "K", "Coverage": "Kapsama", "Diversity": "Çeşitlilik",
+    "n_users": "Kullanıcı", "n_users_zero_relevant": "Olumlu ürünü olmayan",
+}
+
+GROUP_COLUMNS = {
+    "n": "Kullanıcı", "n_users": "Kullanıcı", "MAE_mean": "Ortalama hata",
+    "avg_recommended_price": "Ortalama fiyat", "unique_brands_recommended": "Farklı marka",
+    "unique_items_recommended": "Farklı ürün",
+}
+
+
+def group_table(report: pd.DataFrame, group_col: str) -> pd.DataFrame:
+    """Grup raporunu Türkçe değer ve sütun adlarıyla döndürür."""
+    out = report.assign(**{group_col: report[group_col].map(value_label)})
+    names = {c: column_label(c.removeprefix("MAE_")) for c in out.columns if c.startswith("MAE_")}
+    return out.rename(columns={**names, **GROUP_COLUMNS, group_col: column_label(group_col)})
+
+
+def feature_label(feature: str) -> str:
+    """'Skin_Type_Oily' -> 'Cilt tipi: Yağlı'"""
+    for column in ("Skin_Type", "Skin_Tone", "Climate", "Diet"):
+        if feature.startswith(f"{column}_"):
+            return f"{column_label(column)}: {value_label(feature.removeprefix(f'{column}_'))}"
+    return feature
+
+
 def product_table(products: pd.DataFrame, recs: list[tuple[int, float]], colmap, topn: int = 10):
     pid_col = colmap.product_id
     df = pd.DataFrame(recs, columns=[pid_col, "Uygunluk Skoru"])
     out = df.merge(products, on=pid_col, how="left")
-    rename = {colmap.ingredients: "İçerik"}
-    out = out.rename(columns=rename)
+    out["İçerik"] = out["ingredients_tokens"].map(lambda tokens: ", ".join(value_label(t) for t in tokens))
     cols = [pid_col] + [c for c in ["Brand", "Price", "İçerik"] if c in out.columns] + ["Uygunluk Skoru"]
     out = out[cols].head(topn)
     out["Uygunluk Skoru"] = out["Uygunluk Skoru"].round(3)
@@ -327,7 +365,7 @@ def main():
 
     st.markdown(f"""
     <div class="hero">
-        <h1>🧴 Kişiselleştirilmiş Cilt Bakımı Asistanı</h1>
+        <h1>Kişiselleştirilmiş Cilt Bakımı Asistanı</h1>
         <p>Cilt profiline göre ürün önerir, cilt sorunlarının şiddetini tahmin eder ve
         önerilerin ne kadar güvenilir ve adil olduğunu şeffafça gösterir.</p>
     </div>
@@ -335,7 +373,7 @@ def main():
 
     users, products, interactions, colmap = load_all()
 
-    with st.expander("🧭 Bu araç nasıl çalışır? (ilk kullanımda göz atmanı öneririz)", expanded=False):
+    with st.expander("Bu araç nasıl çalışır? (ilk kullanımda göz atmanı öneririz)", expanded=False):
         c1, c2, c3 = st.columns(3)
         steps = [
             ("1", "Profilini seç", "Cilt tipini, tonunu, iklimini gir ya da veri setinden hazır bir kullanıcı seç."),
@@ -356,33 +394,22 @@ def main():
     # SIDEBAR
     # -------------------------------------------------------------------
     with st.sidebar:
-        st.markdown("### 🎛️ Kontroller")
+        st.markdown("### Kontroller")
         mode = st.radio(
             "Nasıl başlamak istersin?",
             ["Profilimi gir (yeni kullanıcı)", "Kayıtlı bir kullanıcı seç"],
             help="Yeni kullanıcı: cilt tipi/tonu gibi bilgileri kendin girersin. "
-                 "Kayıtlı kullanıcı: veri setindeki gerçek bir kullanıcıyı seçip onun için öneri üretirsin."
+                 "Kayıtlı kullanıcı: veri setindeki bir kullanıcıyı seçip onun için öneri üretirsin."
         )
         k = st.slider("Kaç ürün önerilsin?", 5, 30, 10)
 
-        with st.expander("⚙️ Gelişmiş ayarlar"):
-            embedding_method = st.selectbox(
-                "İçerik analiz yöntemi",
-                ["tfidf", "word2vec", "sbert"],
-                index=0,
-                help="TF-IDF varsayılandır ve her zaman çalışır. word2vec/sbert için "
-                     "requirements.txt içindeki opsiyonel kütüphaneler kurulu olmalı."
-            )
+        embedding_method = "tfidf"
+        methods = available_embedding_methods()
+        if len(methods) > 1:
+            with st.expander("Gelişmiş ayarlar"):
+                embedding_method = st.selectbox("İçerik analiz yöntemi", methods)
 
-        st.divider()
-        engine_ok = has_lightfm()
-        st.markdown("**Motor durumu**")
-        if engine_ok:
-            badge("✅ LightFM (hibrit model) aktif", "green")
-        else:
-            badge("ℹ️ İçerik-tabanlı mod (LightFM kurulu değil)", "amber")
-
-    # Eski koddaki mode string'lerine karşılık gelen dahili değerler
+    engine_ok = has_lightfm()
     is_cold_start = mode.startswith("Profilimi")
 
     with st.spinner("Modeller hazırlanıyor..."):
@@ -406,7 +433,7 @@ def main():
     user_ohe_cols = bundle.user_ohe_cols
 
     tab_recs, tab_eval, tab_viz, tab_bias, tab_about, tab_routine = st.tabs(
-        ["🎯 Öneri Al", "📈 Ne Kadar Güvenilir?", "🧬 Ürünleri Keşfet", "⚖️ Adalet Kontrolü", "ℹ️ Hakkında", "✨ Rutinim"]
+        ["Öneri Al", "Ne Kadar Güvenilir?", "Ürünleri Keşfet", "Adalet Kontrolü", "Hakkında", "Rutinim"]
     )
 
     # =========================================================
@@ -423,9 +450,9 @@ def main():
         if not is_cold_start:
             with left:
                 with st.container(border=True):
-                    st.markdown("#### 👤 Kayıtlı kullanıcı seç")
+                    st.markdown("#### Kayıtlı kullanıcı seç")
                     uid = st.selectbox("Kullanıcı ID", users[colmap.user_id].astype(int).unique()[:2000])
-                    go_btn = st.button("✨ Öneri üret", type="primary", use_container_width=True)
+                    go_btn = st.button("Öneri üret", type="primary", use_container_width=True)
                     if go_btn:
                         recs = recommend_for_existing_user(rec_art, int(uid), user_feat, item_feat, inter_mat, k=k)
                         st.session_state["recs"] = recs
@@ -434,13 +461,13 @@ def main():
         else:
             with left:
                 with st.container(border=True):
-                    st.markdown("#### 📝 Profilini gir")
+                    st.markdown("#### Profilini gir")
 
                     def pick(colname, label, help_text=None):
                         if not colname:
                             return None
-                        opts = sorted(users[colname].fillna("Unknown").astype(str).unique().tolist())
-                        return st.selectbox(label, opts, help=help_text)
+                        opts = sort_values(users[colname].fillna("Unknown").astype(str).unique().tolist())
+                        return st.selectbox(label, opts, format_func=value_label, help=help_text)
 
                     profile = {}
                     if colmap.skin_type: profile[colmap.skin_type] = pick(colmap.skin_type, "Cilt tipi")
@@ -448,7 +475,7 @@ def main():
                     if colmap.climate: profile[colmap.climate] = pick(colmap.climate, "Yaşadığın iklim")
                     if colmap.diet: profile[colmap.diet] = pick(colmap.diet, "Beslenme tarzın")
 
-                    go_btn = st.button("✨ Öneri üret", type="primary", use_container_width=True)
+                    go_btn = st.button("Öneri üret", type="primary", use_container_width=True)
                     if go_btn:
                         try:
                             best_uid, sim, recs = cold_start_recommend(
@@ -463,9 +490,9 @@ def main():
                             st.error(f"Öneri üretilemedi: {e}")
 
                     st.caption(
-                        "💡 " + ("LightFM aktif: öneriler doğrudan profilindeki özniteliklerden üretilir."
+                        "" + ("Öneriler doğrudan profilindeki bilgilerden üretilir."
                                   if engine_ok else
-                                  "İçerik-tabanlı mod: sana en çok benzeyen 5 kullanıcının tercihleri ortalanır.")
+                                  "Öneriler, profili sana en çok benzeyen 5 kullanıcının tercihlerine dayanır.")
                     )
 
         with right:
@@ -475,16 +502,16 @@ def main():
                 if cold_info:
                     st.markdown(f"""
                     <div class="info-card">
-                    🔗 En benzer profil: <b>Kullanıcı #{cold_info['best_uid']}</b>
+                    En benzer profil: <b>Kullanıcı #{cold_info['best_uid']}</b>
                     &nbsp;·&nbsp; benzerlik skoru: <b>{cold_info['sim']:.2f}</b>
                     </div>
                     """, unsafe_allow_html=True)
 
-                st.markdown("#### ✅ Senin için önerilen ürünler")
+                st.markdown("#### Senin için önerilen ürünler")
                 table = product_table(products, recs, colmap, topn=k)
                 st.dataframe(table, use_container_width=True, hide_index=True)
 
-                with st.expander("💡 İlk öneri neden çıktı?"):
+                with st.expander("İlk öneri neden çıktı?"):
                     ref_uid = st.session_state["selected_user"]
                     ref_items = top_rated_items_for_user(interactions, colmap, ref_uid, top_n=10)
                     if recs and ref_items:
@@ -496,7 +523,7 @@ def main():
                                 f"**{exp['shared_count']}** ortak bileşen paylaşıyor:"
                             )
                             chip_html = " ".join(
-                                f'<span class="badge badge-green" style="margin:2px;">{ing}</span>'
+                                f'<span class="badge badge-green" style="margin:2px;">{value_label(ing)}</span>'
                                 for ing in exp["shared_ingredients"]
                             )
                             st.markdown(chip_html, unsafe_allow_html=True)
@@ -505,7 +532,7 @@ def main():
                     else:
                         st.write("Açıklama için yeterli veri yok.")
 
-                st.markdown("#### 🧪 Cilt sorunları şiddet tahmini")
+                st.markdown("#### Cilt sorunları şiddet tahmini")
                 if cold_info:
                     pred = predict_severity(concern_art, cold_info["profile"])
                     active_profile = cold_info["profile"]
@@ -516,15 +543,17 @@ def main():
 
                 with st.container(border=True):
                     render_severity_gauges(pred, max_value=10.0)
-                    st.caption("🟢 düşük · 🟠 orta · 🔴 yüksek şiddet (0-10 ölçeğinde tahmini skor)")
+                    st.caption("Yeşil: düşük · Turuncu: orta · Kırmızı: yüksek (0-10 ölçeğinde tahmini skor)")
 
-                with st.expander("🔍 Bu tahmin neden bu şekilde çıktı? (SHAP)"):
+                with st.expander("Bu tahmin neden bu şekilde çıktı? (SHAP)"):
                     try:
                         explanations = explain_severity_prediction(concern_art, active_profile, top_n=5)
                         for target, feats in explanations.items():
-                            pretty = target.replace("_", " ")
+                            pretty = column_label(target)
                             st.markdown(f"**{pretty}**")
-                            exp_df = pd.DataFrame(feats).rename(columns={"feature": "Özellik", "shap_value": "Etki"})
+                            exp_df = pd.DataFrame([
+                                {**f, "feature": feature_label(f["feature"])} for f in feats
+                            ]).rename(columns={"feature": "Özellik", "shap_value": "Etki"})
                             st.dataframe(exp_df, use_container_width=True, hide_index=True)
                     except ImportError as e:
                         st.info(f"SHAP kurulu değil: {e}")
@@ -532,12 +561,16 @@ def main():
                         logger.exception("SHAP açıklaması üretilirken hata")
                         st.warning(f"Açıklama üretilemedi: {e}")
 
-                with st.expander("📋 Modelin genel doğruluğu (MAE, R²)"):
-                    st.dataframe(concern_report, use_container_width=True, hide_index=True)
+                with st.expander("Modelin genel doğruluğu (MAE, R²)"):
+                    st.dataframe(
+                        concern_report.assign(target=concern_report["target"].map(column_label)).rename(
+                            columns={"target": "Cilt sorunu", "R2": "R²"}
+                        ),
+                        use_container_width=True, hide_index=True)
             else:
                 st.markdown("""
                 <div class="info-card" style="text-align:center; padding: 40px 20px;">
-                    👈 Soldan profilini gir ya da bir kullanıcı seç,<br>sonra <b>Öneri üret</b> butonuna bas.
+                    Soldan profilini gir ya da bir kullanıcı seç,<br>sonra <b>Öneri üret</b> düğmesine bas.
                 </div>
                 """, unsafe_allow_html=True)
 
@@ -548,13 +581,13 @@ def main():
         section_intro(
             "MODEL DEĞERLENDİRMESİ",
             "Öneriler rastgele veya sadece popüler ürünleri mi öneriyor, yoksa gerçekten isabetli mi? "
-            "Bu sekme modeli iki basit karşılaştırma noktasına (baseline) karşı test eder."
+            "Bu sekme modeli iki basit yönteme karşı test eder."
         )
 
         with st.container(border=True):
             c1, c2 = st.columns(2)
             with c1:
-                eval_k = st.slider("Değerlendirme Top-K", 5, 30, 10, key="eval_k",
+                eval_k = st.slider("Öneri sayısı (K)", 5, 30, 10, key="eval_k",
                                     help="Her kullanıcı için en iyi kaç öneriye bakılacak.")
             with c2:
                 sample_n = st.slider("Kaç kullanıcı üzerinde test edilsin?", 50, 2000, 300, step=50)
@@ -566,7 +599,7 @@ def main():
                 "sayısı tabloda ayrıca gösterilir)."
             )
 
-            run_eval = st.button("🚀 Değerlendirmeyi çalıştır", type="primary")
+            run_eval = st.button("Değerlendirmeyi çalıştır", type="primary")
 
         if run_eval:
             with st.spinner("Model sadece eğitim verisiyle yeniden eğitiliyor ve test ediliyor... (ana öneriler etkilenmez)"):
@@ -585,7 +618,7 @@ def main():
                     results.append(evaluate_recommender(
                         score_fn, sample_ids, eval_rec_art.user_id_map, eval_rec_art.item_id_map,
                         train_mat, test_df, colmap, item_features=eval_item_feat,
-                        k=eval_k, method_name=f"Model ({eval_rec_art.mode})",
+                        k=eval_k, method_name="Model",
                         rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
                     ))
 
@@ -596,7 +629,7 @@ def main():
                     results.append(evaluate_recommender(
                         lambda _u: pop_scores, sample_ids, eval_rec_art.user_id_map, eval_rec_art.item_id_map,
                         train_mat, test_df, colmap, item_features=eval_item_feat,
-                        k=eval_k, method_name="En Popülerler (baseline)",
+                        k=eval_k, method_name="En popüler ürünler",
                         rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
                     ))
 
@@ -604,7 +637,7 @@ def main():
                     results.append(evaluate_recommender(
                         lambda _u: rng2.rand(n_items), sample_ids, eval_rec_art.user_id_map, eval_rec_art.item_id_map,
                         train_mat, test_df, colmap, item_features=eval_item_feat,
-                        k=eval_k, method_name="Rastgele (baseline)",
+                        k=eval_k, method_name="Rastgele",
                         rating_threshold=DEFAULT_POSITIVE_RATING_THRESHOLD,
                     ))
 
@@ -620,7 +653,7 @@ def main():
             best_method = report.iloc[0]["method"]
             st.markdown(f"""
             <div class="info-card">
-            🏆 En yüksek NDCG@K skoruna sahip yaklaşım: <b>{best_method}</b>
+            En yüksek NDCG@K skoruna sahip yaklaşım: <b>{best_method}</b>
             </div>
             """, unsafe_allow_html=True)
 
@@ -633,26 +666,26 @@ def main():
 
             fig = px.bar(
                 report, x="method", y=["Precision@K", "Recall@K", "NDCG@K", "MAP@K"],
-                barmode="group", title="Model vs. Basit Karşılaştırma Noktaları (Baseline)",
+                barmode="group", title="Modelin basit yöntemlerle karşılaştırması",
                 color_discrete_sequence=[PALETTE["primary"], PALETTE["accent"], "#7FB3A8", "#F2C078"],
             )
-            fig.update_layout(plot_bgcolor="white", paper_bgcolor="white", legend_title_text="")
+            fig.update_layout(plot_bgcolor="white", paper_bgcolor="white", legend_title_text="", xaxis_title="", yaxis_title="Skor")
             st.plotly_chart(fig, use_container_width=True)
 
-            with st.expander("📖 Bu metrikler ne anlama geliyor?"):
+            with st.expander("Bu metrikler ne anlama geliyor?"):
                 st.markdown("""
                 - **Precision@K**: Önerilen K üründen kaçı gerçekten kullanıcının ilgisini çekmiş?
                 - **Recall@K**: Kullanıcının ilgilendiği ürünlerin ne kadarını K öneri içinde yakalayabildik?
                 - **NDCG@K**: İsabetli önerilerin listenin ne kadar üstünde yer aldığını da hesaba katar.
                 - **MAP@K**: Tüm isabetlerin ortalama sıralama kalitesi.
-                - **Coverage**: Kataloğun ne kadarı en az bir kez önerilebiliyor.
-                - **Diversity**: Bir öneri listesindeki ürünlerin birbirinden ne kadar farklı olduğu.
-                - **n_users_zero_relevant**: Test kümesinde "olumlu" (≥3.0) hiç ürünü olmayan
+                - **Kapsama**: Kataloğun ne kadarı en az bir kez önerilebiliyor.
+                - **Çeşitlilik**: Bir öneri listesindeki ürünlerin birbirinden ne kadar farklı olduğu.
+                - **Olumlu ürünü olmayan**: Test kümesinde "olumlu" (≥3.0) hiç ürünü olmayan
                   ve bu yüzden sıralama metriklerine dahil edilmeyen kullanıcı sayısı.
                 """)
-            st.dataframe(report, use_container_width=True, hide_index=True)
+            st.dataframe(report.rename(columns=EVAL_COLUMNS), use_container_width=True, hide_index=True)
         else:
-            st.info("Yukarıdaki **🚀 Değerlendirmeyi çalıştır** butonuna basarak metrikleri hesaplayabilirsin.")
+            st.info("Yukarıdaki **Değerlendirmeyi çalıştır** düğmesine basarak metrikleri hesaplayabilirsin.")
 
     # =========================================================
     # TAB 3: Görselleştirme
@@ -666,10 +699,13 @@ def main():
         colA, colB = st.columns(2)
         with colA:
             with st.container(border=True):
-                st.markdown("#### 📊 Cilt tonu dağılımı")
+                st.markdown("#### Cilt tonu dağılımı")
                 if colmap.skin_tone:
                     fig = px.histogram(
-                        users, x=colmap.skin_tone,
+                        x=users[colmap.skin_tone].astype(str).map(value_label),
+                        category_orders={"x": [
+                            value_label(v) for v in sort_values(users[colmap.skin_tone].astype(str).unique().tolist())
+                        ]},
                         color_discrete_sequence=[PALETTE["primary"]],
                     )
                     fig.update_layout(plot_bgcolor="white", paper_bgcolor="white",
@@ -680,18 +716,16 @@ def main():
 
         with colB:
             with st.container(border=True):
-                st.markdown("#### 🧬 Ürünler birbirine ne kadar benziyor?")
-                method2d = st.selectbox("2D indirgeme yöntemi", ["tsne", "umap"], index=0)
+                st.markdown("#### Ürünler birbirine ne kadar benziyor?")
                 if bundle.item_embedding_dense is None:
-                    st.write("TF-IDF çok büyük boyutlu olduğu için 2D görselleştirme üretilemedi. "
-                             "Gelişmiş ayarlardan word2vec/sbert seçebilirsin.")
+                    st.write("Bu içerik analiz yöntemi için 2 boyutlu görselleştirme üretilemedi.")
                 else:
-                    emb2d = reduce_to_2d(bundle.item_embedding_dense, method=method2d)
+                    emb2d = reduce_to_2d(bundle.item_embedding_dense)
                     viz_df = pd.DataFrame({
                         "x": emb2d[:, 0],
                         "y": emb2d[:, 1],
                         "Ürün ID": products[colmap.product_id].astype(int),
-                        "Marka": products["Brand"] if "Brand" in products.columns else "Unknown",
+                        "Marka": products["Brand"] if "Brand" in products.columns else "Bilinmiyor",
                         "Fiyat": products["Price"] if "Price" in products.columns else None,
                     })
                     fig = px.scatter(
@@ -714,28 +748,28 @@ def main():
         )
 
         candidate_group_cols = [c for c in [colmap.skin_tone, "Budget_Level", colmap.diet, colmap.climate] if c and c in users.columns]
-        group_col = st.selectbox("🔎 Hangi gruba göre karşılaştıralım?", candidate_group_cols, index=0 if candidate_group_cols else None)
+        group_col = st.selectbox("Hangi gruba göre karşılaştıralım?", candidate_group_cols, format_func=column_label)
 
         colX, colY = st.columns(2)
         mae_report = pd.DataFrame()
         with colX:
             with st.container(border=True):
-                st.markdown("#### 🎯 Tahmin hatası dengesi")
+                st.markdown("#### Tahmin hatası dengesi")
                 try:
                     mae_report = bias_report_by_group(users, colmap, concern_art, group_col=group_col, min_n=100)
                     if mae_report is None or mae_report.empty:
                         st.write("Yeterli veri yok.")
                     else:
-                        st.dataframe(mae_report, use_container_width=True, hide_index=True)
+                        st.dataframe(group_table(mae_report, group_col), use_container_width=True, hide_index=True)
                 except Exception as e:
                     logger.exception("MAE bias raporu üretilirken hata")
                     st.write("Bias raporu üretilemedi:", e)
 
         with colY:
             with st.container(border=True):
-                st.markdown("#### 🛍️ Öneri maruziyeti dengesi")
+                st.markdown("#### Öneri maruziyeti dengesi")
                 n_sample_users = st.slider("Örneklenen kullanıcı sayısı", 50, 1000, 200, step=50)
-                if st.button("🚀 Exposure analizini çalıştır"):
+                if st.button("Maruziyet analizini çalıştır"):
                     with st.spinner("Örneklem için öneriler üretiliyor..."):
                         try:
                             rng = np.random.RandomState(7)
@@ -754,18 +788,18 @@ def main():
                             st.session_state["exposure_report"] = exposure_report
                         except Exception as e:
                             logger.exception("Exposure analizi sırasında hata")
-                            st.error(f"Exposure analizi başarısız oldu: {e}")
+                            st.error(f"Maruziyet analizi başarısız oldu: {e}")
 
                 exposure_report = st.session_state.get("exposure_report")
                 if exposure_report is not None and not exposure_report.empty:
-                    st.dataframe(exposure_report, use_container_width=True, hide_index=True)
+                    st.dataframe(group_table(exposure_report, exposure_report.columns[0]), use_container_width=True, hide_index=True)
                 else:
-                    st.write("Yukarıdaki butona basarak öneri maruziyeti analizini çalıştırabilirsin.")
+                    st.write("Yukarıdaki düğmeye basarak öneri maruziyeti analizini çalıştırabilirsin.")
 
-        st.markdown("#### 📝 Özet")
+        st.markdown("#### Özet")
         exposure_report_final = st.session_state.get("exposure_report", pd.DataFrame())
         summary = fairness_summary(mae_report, exposure_report_final)
-        flagged = "⚠️" in summary
+        flagged = "dikkat çekici" in summary
         st.markdown(f"""
         <div class="info-card" style="border-left: 4px solid {PALETTE['warning'] if flagged else PALETTE['success']};">
         {summary}
@@ -782,17 +816,17 @@ def main():
         with c1:
             with st.container(border=True):
                 st.markdown("""
-##### ✅ Bu araç ne yapar?
+##### Bu araç ne yapar?
 - Cilt profiline göre ürün önerir
 - Cilt sorunlarının (akne, kuruluk, vb.) tahmini şiddetini gösterir
-- Önerilerin **isabet oranını** ölçüp basit karşılaştırma noktalarıyla (baseline) kıyaslar
+- Önerilerin **isabet oranını** ölçüp basit yöntemlerle kıyaslar
 - Farklı kullanıcı gruplarında **adil** davranıp davranmadığını kontrol eder
 - Tahminlerini **açıklar** — "kara kutu" değildir
                 """)
         with c2:
             with st.container(border=True):
                 st.markdown("""
-##### 🚫 Bu araç ne değildir?
+##### Bu araç ne değildir?
 - Tıbbi teşhis veya tedavi aracı değildir; ciddi cilt sorunlarında bir dermatoloğa danış
 - Veri setinde kişisel kimlik bilgisi tutulmaz; yalnızca kategorik özellikler ve sayısal skorlar kullanılır
 - Sonuçlar, kullanılan (sentetik) veri setinin kalitesiyle sınırlıdır
@@ -800,9 +834,9 @@ def main():
 
         with st.container(border=True):
             st.markdown(f"""
-##### 🔧 Teknik özet
-Motor durumu: {"**LightFM (hibrit)**" if engine_ok else "**İçerik-tabanlı (content-based) fallback**"} ·
-İçerik analiz yöntemi: **{embedding_method}** · Loglar `artifacts/app.log` dosyasına yazılır.
+##### Teknik özet
+Öneriler: {"LightFM hibrit model" if engine_ok else "ürün içeriklerine dayalı benzerlik (TF-IDF)"} ·
+Şiddet tahmini: Random Forest · Açıklamalar: SHAP
             """)
 
     # =========================================================
