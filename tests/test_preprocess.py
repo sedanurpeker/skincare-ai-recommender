@@ -1,5 +1,6 @@
 import pandas as pd
-from skincare.preprocess import clean_ingredients, tokenize_ingredients, add_clean_columns
+
+from skincare.preprocess import add_clean_columns, clean_ingredients, tokenize_ingredients
 
 
 def test_clean_ingredients_basic():

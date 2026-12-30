@@ -9,7 +9,7 @@ point the Routine Builder UI (and, later, a FastAPI `/report` endpoint) calls.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 
@@ -57,7 +57,7 @@ def build(
         profile=profile,
         severity=severity,
         routine=routine,
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
         model_version=artifacts.model_version,
         dataset_version=dataset_version(data_dir),
     )

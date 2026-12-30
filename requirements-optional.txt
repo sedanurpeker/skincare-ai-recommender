@@ -1,0 +1,5 @@
+# Ek embedding ve görselleştirme seçenekleri. Kurulu değilse uygulama yine çalışır.
+#   pip install -r requirements-optional.txt
+gensim>=4.3.0
+umap-learn>=0.5.5
+sentence-transformers>=2.7.0

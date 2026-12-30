@@ -1,3 +1,5 @@
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -44,13 +46,26 @@ def test_predict_returns_severity_prediction(concern_artifacts):
     assert result.explanations == []
 
 
-def test_predict_without_shap_degrades_gracefully(concern_artifacts):
-    """SHAP is not installed in this environment; explanations must stay empty, not raise."""
+def test_predict_without_shap_degrades_gracefully(concern_artifacts, monkeypatch):
+    """When SHAP cannot be imported, explanations must stay empty, not raise."""
+    monkeypatch.setitem(sys.modules, "shap", None)
     profile = UserProfile(skin_type="Oily", skin_tone="Fair", climate="Humid", diet="Vegan")
     result = severity_service.predict(profile, FakeColmap(), concern_artifacts, with_explanation=True)
 
     assert isinstance(result, SeverityPrediction)
     assert result.explanations == []  # graceful degradation, not an exception
+
+
+def test_predict_with_shap_returns_explanations(concern_artifacts):
+    pytest.importorskip("shap")
+    profile = UserProfile(skin_type="Oily", skin_tone="Fair", climate="Humid", diet="Vegan")
+    result = severity_service.predict(profile, FakeColmap(), concern_artifacts, with_explanation=True)
+
+    assert {e.concern_key for e in result.explanations} == {"Acne_Severity", "Dryness_Severity"}
+    selected = {"Skin_Type_Oily", "Skin_Tone_Fair", "Climate_Humid", "Diet_Vegan"}
+    for explanation in result.explanations:
+        assert explanation.top_contributions
+        assert {c.feature_key for c in explanation.top_contributions} <= selected
 
 
 def test_predict_handles_unseen_category(concern_artifacts):
