@@ -14,7 +14,7 @@ multi-page Streamlit wizard - see the implementation plan, Section F.
 from __future__ import annotations
 
 from ...domain import UserProfile
-from ...i18n import routine_strings
+from ...i18n import routine_strings, sort_values, value_label
 
 
 def _options(users, column: str | None) -> list[str]:
@@ -23,7 +23,7 @@ def _options(users, column: str | None) -> list[str]:
     `if colmap.skin_type: ...` guard pattern for Tab 1)."""
     if not column or column not in users.columns:
         return []
-    return sorted(users[column].dropna().astype(str).unique().tolist())
+    return sort_values(users[column].dropna().astype(str).unique().tolist())
 
 
 def validate_and_build_profile(raw: dict[str, str | None], colmap) -> UserProfile | None:
@@ -62,29 +62,39 @@ def render(users, colmap, locale: str = "tr") -> UserProfile | None:
 
     t = routine_strings(locale)
 
+    def show(value: str) -> str:
+        return value_label(value, locale)
+
     st.markdown(f"##### {t['quiz_step_1']}")
     skin_type = None
     if colmap.skin_type:
         skin_type = st.selectbox(
-            t["quiz_label_skin_type"], _options(users, colmap.skin_type), key="rb_q_skin_type"
+            t["quiz_label_skin_type"], _options(users, colmap.skin_type),
+            format_func=show, key="rb_q_skin_type"
         )
 
     st.markdown(f"##### {t['quiz_step_2']}")
     skin_tone = None
     if colmap.skin_tone:
         skin_tone = st.selectbox(
-            t["quiz_label_skin_tone"], _options(users, colmap.skin_tone), key="rb_q_skin_tone"
+            t["quiz_label_skin_tone"], _options(users, colmap.skin_tone),
+            format_func=show, key="rb_q_skin_tone"
         )
 
     st.markdown(f"##### {t['quiz_step_3']}")
     climate = None
     if colmap.climate:
-        climate = st.selectbox(t["quiz_label_climate"], _options(users, colmap.climate), key="rb_q_climate")
+        climate = st.selectbox(
+            t["quiz_label_climate"], _options(users, colmap.climate), format_func=show, key="rb_q_climate"
+        )
 
     st.markdown(f"##### {t['quiz_step_4']}")
     diet = None
     if colmap.diet:
-        diet = st.selectbox(t["quiz_label_diet"], _options(users, colmap.diet), key="rb_q_diet")
+        diet = st.selectbox(
+            t["quiz_label_diet"], _options(users, colmap.diet),
+            format_func=show, key="rb_q_diet"
+        )
 
     submitted = st.button(t["submit_button"], type="primary", use_container_width=True, key="rb_submit")
     if not submitted:

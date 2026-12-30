@@ -4,6 +4,8 @@
 
 A Streamlit app that recommends skincare products, estimates the severity of five skin concerns and shows how reliable each estimate is. The app interface is in Turkish.
 
+**[Live demo](https://skincare-ai-recommender.streamlit.app/)** (it may take a moment to wake up)
+
 ![Routine builder with severity estimates](docs/screenshot.png)
 
 ## Features

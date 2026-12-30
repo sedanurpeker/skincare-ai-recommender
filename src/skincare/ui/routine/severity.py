@@ -17,7 +17,7 @@ file. See the approved implementation plan for the language rules:
 from __future__ import annotations
 
 from ...domain import FeatureContribution, SeverityPrediction
-from ...i18n import load_translations, routine_strings
+from ...i18n import load_translations, routine_strings, value_label
 from . import components
 
 # Fixed 0-10 scale, matching the existing gauges in app.py
@@ -115,7 +115,7 @@ def humanize_contribution(contribution: FeatureContribution, locale: str = "tr")
                 else "contribution_direction_lower"
             return t["contribution_template"].format(
                 feature_phrase=t[phrase_key].capitalize(),
-                value=value,
+                value=value_label(value, locale),
                 direction=t[direction_key],
             )
     return None

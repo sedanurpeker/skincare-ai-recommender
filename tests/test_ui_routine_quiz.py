@@ -62,6 +62,6 @@ def test_options_missing_column_returns_empty_list():
     assert _options(users, "Nonexistent_Column") == []
 
 
-def test_options_returns_sorted_unique_dataset_values():
+def test_options_returns_unique_values_in_table_order():
     users = pd.DataFrame({"Skin_Type": ["Oily", "Dry", "Oily", None, "Combination"]})
-    assert _options(users, "Skin_Type") == ["Combination", "Dry", "Oily"]
+    assert _options(users, "Skin_Type") == ["Dry", "Combination", "Oily"]

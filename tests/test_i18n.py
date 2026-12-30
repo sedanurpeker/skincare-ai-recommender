@@ -1,4 +1,18 @@
-from skincare.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, load_translations, routine_strings
+from pathlib import Path
+
+import pandas as pd
+
+from skincare.i18n import (
+    DEFAULT_LOCALE,
+    SUPPORTED_LOCALES,
+    column_label,
+    load_translations,
+    routine_strings,
+    sort_values,
+    value_label,
+)
+
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 
 def test_load_translations_default_locale_has_expected_keys():
@@ -49,3 +63,22 @@ def test_routine_strings_contains_all_required_categories():
         "performance_note_template", "disclaimer",
     }
     assert required_keys.issubset(strings.keys())
+
+
+def test_every_profile_value_in_the_dataset_has_a_translation():
+    users = pd.read_csv(DATA_DIR / "users.csv")
+    for locale in SUPPORTED_LOCALES:
+        table = load_translations(locale)["values"]
+        for column in ("Skin_Type", "Skin_Tone", "Climate", "Diet", "Budget_Level"):
+            assert set(users[column].dropna().unique()) <= set(table)
+
+
+def test_value_and_column_labels():
+    assert value_label("Oily") == "Yağlı"
+    assert value_label("New_Value") == "New Value"
+    assert column_label("Skin_Tone") == "Cilt tonu"
+    assert column_label("Acne_Severity") == "Akne"
+
+
+def test_sort_values_follows_table_order():
+    assert sort_values(["Deep", "Fair", "Very_Fair"]) == ["Very_Fair", "Fair", "Deep"]

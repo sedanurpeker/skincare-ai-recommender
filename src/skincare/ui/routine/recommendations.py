@@ -14,7 +14,7 @@ routine.
 from __future__ import annotations
 
 from ...domain import RecommendationExplanation, RoutineRecommendation
-from ...i18n import routine_strings
+from ...i18n import routine_strings, value_label
 
 
 def explain_product(explanation: RecommendationExplanation | None, locale: str = "tr") -> str:
@@ -32,7 +32,7 @@ def explain_product(explanation: RecommendationExplanation | None, locale: str =
     if explanation is None or explanation.shared_count == 0:
         return t["why_this_fallback"]
 
-    ingredients = ", ".join(explanation.shared_ingredient_keys)
+    ingredients = ", ".join(value_label(key, locale) for key in explanation.shared_ingredient_keys)
     if explanation.shared_count == 1:
         return t["why_this_shared_single"].format(ingredients=ingredients)
     return t["why_this_shared_multi"].format(count=explanation.shared_count, ingredients=ingredients)
@@ -73,5 +73,7 @@ def render(routine: RoutineRecommendation, locale: str = "tr") -> None:
             st.markdown(header)
             st.caption(why)
             if explanation and explanation.shared_ingredient_keys:
-                chips_html = _ingredient_chips_html(explanation.shared_ingredient_keys)
+                chips_html = _ingredient_chips_html(
+                    [value_label(key, locale) for key in explanation.shared_ingredient_keys]
+                )
                 st.markdown(chips_html, unsafe_allow_html=True)
