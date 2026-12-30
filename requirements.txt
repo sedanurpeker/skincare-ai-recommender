@@ -18,8 +18,3 @@ pytest>=8.0.0
 # Açıklanabilirlik (severity tahmini için SHAP) - opsiyonel, kurulu değilse
 # uygulama SHAP expander'ında nazik bir mesaj gösterir, çökmez.
 shap>=0.45.0
-
-# Opsiyonel (kurulu değilse uygulama yine de çalışır, ilgili özellik pasif kalır):
-gensim>=4.3.0
-umap-learn>=0.5.5
-sentence-transformers>=2.7.0

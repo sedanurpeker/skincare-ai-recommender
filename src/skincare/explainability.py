@@ -57,7 +57,9 @@ def explain_severity_prediction(
     X = pd.DataFrame([profile])[art.feature_cols].fillna("Unknown").astype(str)
     X_enc = art.ohe.transform(X)
     X_dense = np.asarray(X_enc.todense())
-    feature_names = art.ohe.get_feature_names_out(art.feature_cols).tolist()
+    # Her one-hot sütununun ait olduğu orijinal özellik (ör. Skin_Type)
+    column_owner = np.repeat(np.arange(len(art.feature_cols)), [len(c) for c in art.ohe.categories_])
+    feature_names = [f"{col}_{X.iloc[0][col]}" for col in art.feature_cols]
 
     explanations: Dict[str, List[dict]] = {}
     for target_idx, target_name in enumerate(art.target_cols):
@@ -67,6 +69,9 @@ def explain_severity_prediction(
 
         # shap_values shape: (1, n_features) for a single-output RandomForestRegressor
         vals = np.asarray(shap_values).reshape(-1)
+        # Kullanıcının seçmediği kategoriler açıklamada görünmesin diye one-hot
+        # sütunlarının katkıları orijinal özellik bazında toplanır.
+        vals = np.bincount(column_owner, weights=vals, minlength=len(art.feature_cols))
         order = np.argsort(-np.abs(vals))[:top_n]
         explanations[target_name] = [
             {"feature": feature_names[i], "shap_value": float(vals[i])}

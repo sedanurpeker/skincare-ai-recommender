@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
-from skincare.concern import train_severity_regressor, predict_severity
+
+from skincare.concern import predict_severity, train_severity_regressor
 
 
 class FakeColmap:

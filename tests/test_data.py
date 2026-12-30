@@ -1,4 +1,5 @@
 import pandas as pd
+
 from skincare.data import detect_columns, load_data
 
 

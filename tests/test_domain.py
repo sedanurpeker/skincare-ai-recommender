@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -89,7 +89,7 @@ def test_skin_report_defaults_provenance_to_unknown():
         profile=profile,
         severity=SeverityPrediction(scores=[]),
         routine=RoutineRecommendation(products=[]),
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
     )
     assert report.model_version == "unknown"
     assert report.dataset_version == "unknown"

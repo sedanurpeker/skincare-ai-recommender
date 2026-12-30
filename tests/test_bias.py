@@ -1,7 +1,8 @@
 import numpy as np
 import pandas as pd
+
+from skincare.bias import bias_report_by_group, fairness_summary, recommendation_exposure_by_group
 from skincare.concern import train_severity_regressor
-from skincare.bias import bias_report_by_group, recommendation_exposure_by_group, fairness_summary
 
 
 class FakeColmap:
@@ -57,7 +58,9 @@ def test_recommendation_exposure_by_group():
     colmap = FakeColmap()
     recs_by_user = {uid: [1, 2] if uid % 2 == 0 else [3, 4] for uid in users["User_ID"]}
 
-    report = recommendation_exposure_by_group(recs_by_user, users, products, colmap, group_col="Budget_Level", min_n_users=5)
+    report = recommendation_exposure_by_group(
+        recs_by_user, users, products, colmap, group_col="Budget_Level", min_n_users=5
+    )
     assert not report.empty
     assert "avg_recommended_price" in report.columns
 
